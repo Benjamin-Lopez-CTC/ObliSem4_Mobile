@@ -1,7 +1,8 @@
 {
   "expo": {
-    "name": "ObliSem4Mobile",
+    "name": "Memorias",
     "slug": "oblisem4mobile",
+    "scheme": "memorias",
     "version": "1.0.0",
     "web": {
       "favicon": "./assets/favicon.png"
@@ -17,7 +18,12 @@
           "backgroundColor": "#ffffff"
         }
       ],
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-router",
+      "@react-native-community/datetimepicker",
+      "expo-audio",
+      "expo-web-browser",
+      "expo-font"
     ],
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -29,6 +35,7 @@
       "supportsTablet": true
     },
     "android": {
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
