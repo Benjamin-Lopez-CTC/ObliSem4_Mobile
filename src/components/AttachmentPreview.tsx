@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import * as WebBrowser from 'expo-web-browser';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/context/ThemeContext';
 import { getApiBaseUrl } from '@/services/config';
@@ -158,6 +159,7 @@ export function AttachmentPreview({
     compact = false,
 }: AttachmentPreviewProps) {
     const { isDark } = useAppTheme();
+    const insets = useSafeAreaInsets();
     const palette = isDark ? tokens.themes.dark : tokens.themes.light;
 
     const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -223,10 +225,15 @@ export function AttachmentPreview({
                 transparent
                 animationType="fade"
                 statusBarTranslucent
+                navigationBarTranslucent
                 onRequestClose={() => setLightboxOpen(false)}>
                 <View
-                    className="flex-1 justify-between px-4 pb-8 pt-12"
-                    style={{ backgroundColor: palette.scrimStrong }}>
+                    className="flex-1 justify-between px-4"
+                    style={{
+                        backgroundColor: palette.scrimStrong,
+                        paddingTop: Math.max(insets.top + 12, 48),
+                        paddingBottom: Math.max(insets.bottom + 16, 32),
+                    }}>
                     <Pressable
                         onPress={() => setLightboxOpen(false)}
                         style={StyleSheet.absoluteFill}

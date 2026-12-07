@@ -1,11 +1,13 @@
 import React from "react";
 import { Drawer } from 'expo-router/drawer';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppDrawerContent } from '@/components/AppDrawerContent';
 import { useAppTheme } from "@/context/ThemeContext";
 import { tokens } from "@/theme/tokens";
 
 export default function DrawerLayout() {
     const { isDark } = useAppTheme();
+    const insets = useSafeAreaInsets();
     const palette = isDark ? tokens.themes.dark : tokens.themes.light;
 
     return (
@@ -37,6 +39,7 @@ export default function DrawerLayout() {
                 },
                 sceneStyle: {
                     backgroundColor: palette.canvas,
+                    paddingBottom: insets.bottom,
                 },
             }}>
             <Drawer.Screen name="index" options={{ title: 'Panel' }} />

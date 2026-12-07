@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { CreateProjectModal } from '@/components/CreateProjectModal';
 import { CreateTaskModal } from '@/components/CreateTaskModal';
 import { ProjectCard } from '@/components/ProjectCard';
 import { TaskCard } from '@/components/TaskCard';
@@ -31,7 +30,7 @@ const MAX_TASKS_VISIBLE = 3;
 
 export default function DashboardScreen() {
   const router = useRouter();
-  const { user, isAuthenticated, projectsVersion } = useAuth();
+  const { user, isAuthenticated, projectsVersion, notifyProjectsChanged } = useAuth();
   const { isDark } = useAppTheme();
   const toast = useToast();
 
@@ -43,7 +42,6 @@ export default function DashboardScreen() {
 
   // Modales
   const [isCreateTaskOpen, setIsCreateTaskOpen] = useState(false);
-  const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState<TaskReadDto | null>(null);
 
   // Filtros locales del tablero
@@ -146,6 +144,11 @@ export default function DashboardScreen() {
         });
       } else {
         await tasksService.complete(task.id);
+      }
+
+      if (task.idProject) {
+        await projectsService.reconcileById(task.idProject);
+        notifyProjectsChanged();
       }
 
       toast.showSuccess('Tarea completada.');
@@ -481,16 +484,11 @@ export default function DashboardScreen() {
                   </View>
                 </View>
 
-                <View className="flex-row items-center gap-3">
-                  <Pressable onPress={() => setIsCreateProjectOpen(true)}>
-                    <Text className="text-xs font-medium text-ink dark:text-ink-dark">+ Nuevo</Text>
-                  </Pressable>
-                  <Pressable onPress={() => router.push('/(drawer)/projects' as never)}>
-                    <Text className="text-xs font-medium text-subtext dark:text-subtext-dark">
-                      Ver todos →
-                    </Text>
-                  </Pressable>
-                </View>
+                <Pressable onPress={() => router.push('/(drawer)/projects' as never)}>
+                  <Text className="text-xs font-medium text-subtext dark:text-subtext-dark">
+                    Ver todos →
+                  </Text>
+                </Pressable>
               </View>
 
               {filteredProjects.length === 0 ? (
@@ -604,13 +602,6 @@ export default function DashboardScreen() {
         visible={isCreateTaskOpen}
         projects={projects}
         onClose={() => setIsCreateTaskOpen(false)}
-        onCreated={() => void loadData(true)}
-      />
-
-      {/* Modal de creación de proyecto */}
-      <CreateProjectModal
-        visible={isCreateProjectOpen}
-        onClose={() => setIsCreateProjectOpen(false)}
         onCreated={() => void loadData(true)}
       />
 

@@ -1,4 +1,5 @@
 import { apiRequest } from './apiClient';
+import { toDateOnlyString } from '@/utils/format';
 import type {
   AccentColor,
   ProjectCreateDTO,
@@ -8,9 +9,68 @@ import type {
   ProjectStatusDTO,
 } from '@/types/api';
 
+// Calcula el estado automático del proyecto según tareas completadas y fecha de inicio.
+// "Archivado" es manual y se preserva salvo que se pida ignorarlo (al desarchivar).
+export function computeAutoProjectStatus(
+  project: ProjectReadDTO,
+  options?: { ignoreArchived?: boolean; todayStr?: string }
+): ProjectStatus {
+  if (!options?.ignoreArchived && project.status === 'Archivado') {
+    return 'Archivado';
+  }
+
+  const today = options?.todayStr ?? toDateOnlyString(new Date());
+
+  if (project.tasksCount > 0 && project.completeTasks >= project.tasksCount) {
+    return 'Completado';
+  }
+
+  if (
+    project.completeTasks > 0 ||
+    (Boolean(project.startDate) && (project.startDate as string) <= today)
+  ) {
+    return 'En progreso';
+  }
+
+  return 'Pendiente';
+}
+
+// Indica si pasó la fecha de fin sin haberse completado todas las tareas (sin autocompletar).
+export function isProjectOverdue(project: ProjectReadDTO, todayStr?: string): boolean {
+  if (project.status === 'Completado' || project.status === 'Archivado') {
+    return false;
+  }
+  if (!project.endDate) {
+    return false;
+  }
+  const today = todayStr ?? toDateOnlyString(new Date());
+  return project.endDate < today;
+}
+
+async function reconcileProjectObject(project: ProjectReadDTO): Promise<ProjectReadDTO> {
+  if (project.isDeleted || project.status === 'Archivado') {
+    return project;
+  }
+  const expected = computeAutoProjectStatus(project);
+  if (expected === project.status) {
+    return project;
+  }
+  try {
+    const dto: ProjectStatusDTO = { status: expected };
+    await apiRequest<void>(`/api/projects/${project.id}/status`, {
+      method: 'PATCH',
+      body: dto,
+      fallbackError: 'No se pudo sincronizar el estado del proyecto.',
+    });
+    return { ...project, status: expected };
+  } catch {
+    return project;
+  }
+}
+
 // Endpoints de proyectos (/api/projects)
 export const projectsService = {
-  getAll(filter: ProjectFilterDto = {}) {
+  async getAll(filter: ProjectFilterDto = {}) {
     const params = new URLSearchParams();
     params.append('isDeleted', String(Boolean(filter.isDeleted)));
     params.append('sortDesc', String(filter.sortDesc ?? true));
@@ -23,15 +83,39 @@ export const projectsService = {
     if (filter.accentColor) params.append('accentColor', filter.accentColor);
     if (filter.sortBy) params.append('sortBy', filter.sortBy);
 
-    return apiRequest<ProjectReadDTO[]>(`/api/projects?${params.toString()}`, {
+    const list = await apiRequest<ProjectReadDTO[]>(`/api/projects?${params.toString()}`, {
       fallbackError: 'No se pudieron cargar los proyectos.',
     });
+
+    if (filter.isDeleted) {
+      return list;
+    }
+
+    const reconciled = await Promise.all(list.map(reconcileProjectObject));
+    return filter.status ? reconciled.filter((p) => p.status === filter.status) : reconciled;
   },
 
-  getById(id: number) {
-    return apiRequest<ProjectReadDTO>(`/api/projects/${id}`, {
+  async getById(id: number) {
+    const project = await apiRequest<ProjectReadDTO>(`/api/projects/${id}`, {
       fallbackError: 'No se pudo cargar el proyecto.',
     });
+    return reconcileProjectObject(project);
+  },
+
+  // Recalcula y sincroniza el estado automático de un proyecto tras cambios en sus tareas
+  async reconcileById(id: number) {
+    try {
+      await this.getById(id);
+    } catch {
+      // Silencioso para no bloquear acciones de tareas si falla el refresco
+    }
+  },
+
+  // Desarchiva restaurando el estado automático que le corresponde actualmente
+  async unarchive(project: ProjectReadDTO) {
+    const targetStatus = computeAutoProjectStatus(project, { ignoreArchived: true });
+    await this.updateStatus(project.id, targetStatus);
+    return targetStatus;
   },
 
   create(dto: ProjectCreateDTO) {

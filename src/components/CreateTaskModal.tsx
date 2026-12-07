@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import * as DocumentPicker from 'expo-document-picker';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AccentColorPicker } from '@/components/AccentColorPicker';
 import { ZoneMapPicker, type ZoneValue } from '@/components/ZoneMapPicker';
@@ -23,6 +24,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import { scheduleTaskReminder } from '@/services/notificationsService';
+import { projectsService } from '@/services/projectsService';
 import { tasksService } from '@/services/tasksService';
 import { getAccentPalette, tokens } from '@/theme/tokens';
 import type { AccentColor, ProjectReadDTO, TaskPriority, TaskReadDto } from '@/types/api';
@@ -43,6 +45,7 @@ interface CreateTaskModalProps {
   visible: boolean;
   projects: ProjectReadDTO[];
   defaultProjectId?: number | null;
+  defaultDueDate?: Date | null;
   onClose: () => void;
   onCreated: (task: TaskReadDto) => void;
 }
@@ -51,11 +54,13 @@ export function CreateTaskModal({
   visible,
   projects,
   defaultProjectId = null,
+  defaultDueDate = null,
   onClose,
   onCreated,
 }: CreateTaskModalProps) {
-  const { user } = useAuth();
+  const { user, notifyProjectsChanged } = useAuth();
   const { isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const toast = useToast();
   const palette = isDark ? tokens.themes.dark : tokens.themes.light;
 
@@ -89,7 +94,7 @@ export function CreateTaskModal({
       setPriority('low');
       setProjectId(defaultProjectId ?? null);
       setAccentColor(null);
-      setDueDate(null);
+      setDueDate(defaultDueDate ?? null);
       setPickerMode(null);
       setEnableSubtasks(false);
       setSubtasksRaw('');
@@ -116,7 +121,7 @@ export function CreateTaskModal({
         }),
       ]).start();
     }
-  }, [visible, defaultProjectId, backdropOpacity, sheetTranslateY]);
+  }, [visible, defaultProjectId, defaultDueDate, backdropOpacity, sheetTranslateY]);
 
   const parsedSubtasks = enableSubtasks ? parseSubtasksInput(subtasksRaw) : [];
 
@@ -222,6 +227,11 @@ export function CreateTaskModal({
         void scheduleTaskReminder(created.id, created.title, created.dueDate);
       }
 
+      if (created.idProject) {
+        await projectsService.reconcileById(created.idProject);
+        notifyProjectsChanged();
+      }
+
       if (!attachmentFailed) {
         toast.showSuccess(selectedFile ? 'Tarea y adjunto creados.' : 'Tarea creada.');
       }
@@ -244,10 +254,12 @@ export function CreateTaskModal({
       visible={visible}
       transparent
       animationType="none"
+      statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={() => {
         if (!isSubmitting) onClose();
       }}>
-      <KeyboardAvoidingView behavior="padding" className="flex-1 justify-end sm:justify-center">
+      <View className="flex-1 justify-end">
         {/* Fondo oscurecido independiente con fade suave */}
         <Animated.View
           style={[
@@ -255,16 +267,19 @@ export function CreateTaskModal({
             { backgroundColor: palette.scrim, opacity: backdropOpacity },
           ]}>
           <Pressable
-            className="flex-1"
+            style={StyleSheet.absoluteFill}
             onPress={() => {
               if (!isSubmitting) onClose();
             }}
           />
         </Animated.View>
 
-        <Animated.View
-          style={{ transform: [{ translateY: sheetTranslateY }] }}
-          className="max-h-[92%] w-full rounded-t-2xl border border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark">
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          className="max-h-[92%] w-full">
+          <Animated.View
+            style={{ transform: [{ translateY: sheetTranslateY }] }}
+            className="max-h-full w-full overflow-hidden rounded-t-2xl border border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark">
           {/* Encabezado */}
           <View
             className="flex-row items-center justify-between px-5 py-4"
@@ -612,8 +627,12 @@ export function CreateTaskModal({
 
           {/* Pie de acciones */}
           <View
-            className="flex-row items-center justify-end gap-2.5 px-5 py-3.5"
-            style={{ borderTopWidth: 1, borderTopColor: palette.hairline }}>
+            className="flex-row items-center justify-end gap-2.5 px-5 pt-3.5"
+            style={{
+              borderTopWidth: 1,
+              borderTopColor: palette.hairline,
+              paddingBottom: Math.max(insets.bottom + 10, 14),
+            }}>
             <Pressable
               disabled={isSubmitting}
               onPress={onClose}
@@ -636,8 +655,9 @@ export function CreateTaskModal({
               )}
             </Pressable>
           </View>
-        </Animated.View>
-      </KeyboardAvoidingView>
+          </Animated.View>
+        </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }

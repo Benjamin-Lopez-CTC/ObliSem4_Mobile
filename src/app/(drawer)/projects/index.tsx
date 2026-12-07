@@ -110,15 +110,18 @@ export default function ProjectsScreen() {
     return count;
   }, [statusFilter, accentFilter]);
 
-  const handleCycleStatus = async (project: ProjectReadDTO) => {
+  const handleToggleArchive = async (project: ProjectReadDTO) => {
     if (busyProjectIds[project.id]) return;
-    const currentIdx = STATUS_CYCLE.indexOf(project.status);
-    const nextStatus = STATUS_CYCLE[(currentIdx + 1) % STATUS_CYCLE.length];
 
     setBusyProjectIds((prev) => ({ ...prev, [project.id]: true }));
     try {
-      await projectsService.updateStatus(project.id, nextStatus);
-      toast.showSuccess(`Estado actualizado a "${nextStatus}".`);
+      if (project.status === 'Archivado') {
+        const restored = await projectsService.unarchive(project);
+        toast.showSuccess(`Proyecto desarchivado (${restored}).`);
+      } else {
+        await projectsService.updateStatus(project.id, 'Archivado');
+        toast.showSuccess('Proyecto archivado.');
+      }
       notifyProjectsChanged();
       await loadProjects(true);
     } catch (err) {
@@ -409,7 +412,7 @@ export default function ProjectsScreen() {
                 project={project}
                 isBusy={Boolean(busyProjectIds[project.id])}
                 onPress={() => router.push(`/(drawer)/projects/${project.id}` as never)}
-                onCycleStatus={() => void handleCycleStatus(project)}
+                onArchive={() => void handleToggleArchive(project)}
                 onDelete={() => setProjectToDelete(project)}
               />
             ))}

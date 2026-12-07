@@ -11,12 +11,15 @@ import {
   View,
 } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AttachmentPreview } from '@/components/AttachmentPreview';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import { getCurrentForegroundLocation } from '@/services/locationService';
+import { projectsService } from '@/services/projectsService';
 import { tasksService } from '@/services/tasksService';
 import { getAccentPalette, tokens } from '@/theme/tokens';
 import type { ProjectReadDTO, SubtaskReadDto, TaskReadDto } from '@/types/api';
@@ -44,7 +47,9 @@ export function TaskDetailModal({
   onClose,
   onChanged,
 }: TaskDetailModalProps) {
+  const { notifyProjectsChanged } = useAuth();
   const { isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const toast = useToast();
   const palette = isDark ? tokens.themes.dark : tokens.themes.light;
 
@@ -135,6 +140,11 @@ export function TaskDetailModal({
         });
       } else {
         await tasksService.complete(currentTask.id);
+      }
+
+      if (currentTask.idProject) {
+        await projectsService.reconcileById(currentTask.idProject);
+        notifyProjectsChanged();
       }
 
       setCurrentTask((prev) => (prev ? { ...prev, completedAt: new Date().toISOString() } : prev));
@@ -246,6 +256,10 @@ export function TaskDetailModal({
 
     try {
       await tasksService.softDelete(currentTask.id);
+      if (currentTask.idProject) {
+        await projectsService.reconcileById(currentTask.idProject);
+        notifyProjectsChanged();
+      }
       setConfirmDeleteOpen(false);
       toast.showSuccess('Tarea movida a la papelera.');
       onChanged();
@@ -271,6 +285,7 @@ export function TaskDetailModal({
       transparent
       animationType="none"
       statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={() => {
         if (!isAnyBusy) onClose();
       }}>
@@ -601,8 +616,12 @@ export function TaskDetailModal({
           {/* Pie de acciones */}
           {!readOnly ? (
             <View
-              className="flex-row items-center justify-between gap-3 bg-surface px-5 py-4 dark:bg-surface-dark"
-              style={{ borderTopWidth: 1, borderTopColor: palette.hairline }}>
+              className="flex-row items-center justify-between gap-3 bg-surface px-5 pt-4 dark:bg-surface-dark"
+              style={{
+                borderTopWidth: 1,
+                borderTopColor: palette.hairline,
+                paddingBottom: Math.max(insets.bottom + 12, 16),
+              }}>
               <Pressable
                 disabled={isAnyBusy}
                 onPress={() => setConfirmDeleteOpen(true)}

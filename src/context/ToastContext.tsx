@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type ToastKind = 'info' | 'success' | 'error';
 
@@ -18,6 +19,7 @@ interface ToastContextValue {
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const insets = useSafeAreaInsets();
   const [toast, setToast] = useState<ToastState | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -48,7 +50,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {toast && (
         <View
           pointerEvents="box-none"
-          className="absolute bottom-6 left-4 right-4 z-50 items-center">
+          style={{ bottom: Math.max(insets.bottom + 14, 24) }}
+          className="absolute left-4 right-4 z-50 items-center">
           <Pressable
             onPress={() => setToast(null)}
             className={`w-full max-w-md flex-row items-center justify-between rounded-lg border px-4 py-3 ${

@@ -46,7 +46,7 @@ const SORT_OPTIONS: { key: TaskSortBy; label: string }[] = [
 
 export default function TasksScreen() {
   const { q } = useLocalSearchParams<{ q?: string }>();
-  const { isAuthenticated, projectsVersion } = useAuth();
+  const { isAuthenticated, projectsVersion, notifyProjectsChanged } = useAuth();
   const { isDark } = useAppTheme();
   const toast = useToast();
   const palette = isDark ? tokens.themes.dark : tokens.themes.light;
@@ -238,6 +238,10 @@ export default function TasksScreen() {
         });
       } else {
         await tasksService.complete(task.id);
+      }
+      if (task.idProject) {
+        await projectsService.reconcileById(task.idProject);
+        notifyProjectsChanged();
       }
       toast.showSuccess('Tarea completada.');
       await loadTasks(true);

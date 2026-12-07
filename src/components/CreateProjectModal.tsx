@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AccentColorPicker } from '@/components/AccentColorPicker';
 import { useAuth } from '@/context/AuthContext';
@@ -31,17 +32,15 @@ interface CreateProjectModalProps {
   onCreated: (project: ProjectReadDTO) => void;
 }
 
-const CREATE_STATUSES: ProjectCreateStatus[] = ['Pendiente', 'En progreso'];
-
 export function CreateProjectModal({ visible, onClose, onCreated }: CreateProjectModalProps) {
   const { notifyProjectsChanged } = useAuth();
   const { isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const toast = useToast();
   const palette = isDark ? tokens.themes.dark : tokens.themes.light;
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [status, setStatus] = useState<ProjectCreateStatus>('Pendiente');
   const [startDate, setStartDate] = useState<Date | null>(null);
   const [endDate, setEndDate] = useState<Date | null>(null);
   const [activePicker, setActivePicker] = useState<'start' | 'end' | null>(null);
@@ -58,7 +57,6 @@ export function CreateProjectModal({ visible, onClose, onCreated }: CreateProjec
     if (visible) {
       setName('');
       setDescription('');
-      setStatus('Pendiente');
       setStartDate(null);
       setEndDate(null);
       setActivePicker(null);
@@ -118,10 +116,14 @@ export function CreateProjectModal({ visible, onClose, onCreated }: CreateProjec
 
     setIsSubmitting(true);
     try {
+      const todayStr = toDateOnlyString(new Date());
+      const initialStatus: ProjectCreateStatus =
+        startStr && startStr <= todayStr ? 'En progreso' : 'Pendiente';
+
       const created = await projectsService.create({
         name: trimmedName,
         description: description.trim() || null,
-        status,
+        status: initialStatus,
         startDate: startStr,
         endDate: endStr,
         accentColor,
@@ -155,6 +157,7 @@ export function CreateProjectModal({ visible, onClose, onCreated }: CreateProjec
       transparent
       animationType="none"
       statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={() => {
         if (!isSubmitting) onClose();
       }}>
@@ -168,7 +171,7 @@ export function CreateProjectModal({ visible, onClose, onCreated }: CreateProjec
         </Animated.View>
 
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           className="max-h-[90%]">
           <Animated.View
             style={{ transform: [{ translateY: sheetTranslateY }] }}
@@ -242,35 +245,17 @@ export function CreateProjectModal({ visible, onClose, onCreated }: CreateProjec
                 />
               </View>
 
-              {/* Estado inicial (solo Pendiente o En progreso) */}
-              <View className="gap-1.5">
-                <Text className="text-xs font-medium uppercase tracking-wider text-subtext dark:text-subtext-dark">
-                  Estado inicial
+              {/* Estado automático */}
+              <View className="rounded-lg border border-hairline bg-elevated px-3.5 py-3 dark:border-hairline-dark dark:bg-elevated-dark">
+                <Text className="text-xs leading-5 text-subtext dark:text-subtext-dark">
+                  El proyecto inicia en{' '}
+                  <Text className="font-semibold text-ink dark:text-ink-dark">Pendiente</Text> y
+                  pasa automáticamente a{' '}
+                  <Text className="font-semibold text-ink dark:text-ink-dark">En progreso</Text> al
+                  llegar la fecha de inicio o completar su primera tarea, y a{' '}
+                  <Text className="font-semibold text-ink dark:text-ink-dark">Completado</Text>{' '}
+                  cuando todas sus tareas estén hechas.
                 </Text>
-                <View className="flex-row gap-2">
-                  {CREATE_STATUSES.map((item) => {
-                    const active = status === item;
-                    return (
-                      <Pressable
-                        key={item}
-                        onPress={() => setStatus(item)}
-                        className={`min-h-[44px] flex-1 items-center justify-center rounded-md border ${
-                          active
-                            ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
-                            : 'border-hairline bg-elevated dark:border-hairline-dark dark:bg-elevated-dark'
-                        }`}>
-                        <Text
-                          className={`text-sm font-medium ${
-                            active
-                              ? 'text-primary-text dark:text-primary-text-dark'
-                              : 'text-ink dark:text-ink-dark'
-                          }`}>
-                          {item}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
               </View>
 
               {/* Fechas (Inicio y Fin) */}
@@ -351,8 +336,12 @@ export function CreateProjectModal({ visible, onClose, onCreated }: CreateProjec
 
             {/* Pie con botones */}
             <View
-              className="flex-row items-center justify-end gap-2.5 bg-surface px-5 py-4 dark:bg-surface-dark"
-              style={{ borderTopWidth: 1, borderTopColor: palette.hairline }}>
+              className="flex-row items-center justify-end gap-2.5 bg-surface px-5 pt-4 dark:bg-surface-dark"
+              style={{
+                borderTopWidth: 1,
+                borderTopColor: palette.hairline,
+                paddingBottom: Math.max(insets.bottom + 12, 16),
+              }}>
               <Pressable
                 disabled={isSubmitting}
                 onPress={onClose}

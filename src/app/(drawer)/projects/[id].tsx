@@ -19,7 +19,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import { getCurrentForegroundLocation } from '@/services/locationService';
-import { projectsService } from '@/services/projectsService';
+import { isProjectOverdue, projectsService } from '@/services/projectsService';
 import { tasksService } from '@/services/tasksService';
 import { getAccentPalette, tokens } from '@/theme/tokens';
 import type {
@@ -32,7 +32,18 @@ import type {
 import { ApiError } from '@/utils/errors';
 import { formatDateRange } from '@/utils/format';
 
-const ALL_STATUSES: ProjectStatus[] = ['Pendiente', 'En progreso', 'Completado', 'Archivado'];
+function getStatusAccent(status: ProjectStatus) {
+  switch (status) {
+    case 'En progreso':
+      return tokens.accents.blue;
+    case 'Completado':
+      return tokens.accents.green;
+    case 'Archivado':
+    case 'Pendiente':
+    default:
+      return tokens.accents.neutral;
+  }
+}
 
 export default function ProjectDetailScreen() {
   const router = useRouter();
@@ -105,14 +116,20 @@ export default function ProjectDetailScreen() {
     void loadData(false);
   }, [loadData]);
 
-  const handleStatusChange = async (nextStatus: ProjectStatus) => {
-    if (!project || project.status === nextStatus || isUpdatingMeta) return;
+  const handleToggleArchive = async () => {
+    if (!project || isUpdatingMeta) return;
     setIsUpdatingMeta(true);
     try {
-      await projectsService.updateStatus(project.id, nextStatus);
-      setProject((prev) => (prev ? { ...prev, status: nextStatus } : prev));
+      if (project.status === 'Archivado') {
+        const restored = await projectsService.unarchive(project);
+        setProject((prev) => (prev ? { ...prev, status: restored } : prev));
+        toast.showSuccess(`Proyecto desarchivado (${restored}).`);
+      } else {
+        await projectsService.updateStatus(project.id, 'Archivado');
+        setProject((prev) => (prev ? { ...prev, status: 'Archivado' } : prev));
+        toast.showSuccess('Proyecto archivado.');
+      }
       notifyProjectsChanged();
-      toast.showSuccess(`Estado actualizado a "${nextStatus}".`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       toast.showError(err instanceof ApiError ? err.message : 'No se pudo actualizar el estado.');
@@ -219,6 +236,9 @@ export default function ProjectDetailScreen() {
   }
 
   const accent = getAccentPalette(project?.accentColor);
+  const statusAccent = getStatusAccent(project?.status ?? 'Pendiente');
+  const isArchived = project?.status === 'Archivado';
+  const projectOverdue = project ? isProjectOverdue(project) : false;
   const clampedProgress = Math.min(100, Math.max(0, project?.progressPercent || 0));
 
   return (
@@ -233,7 +253,7 @@ export default function ProjectDetailScreen() {
             tintColor={palette.ink}
           />
         }>
-        {/* Barra superior de vuelta + eliminar */}
+        {/* Barra superior: volver + archivar + papelera */}
         <View className="flex-row items-center justify-between gap-2">
           <Pressable
             onPress={() => router.back()}
@@ -243,19 +263,35 @@ export default function ProjectDetailScreen() {
           </Pressable>
 
           {project ? (
-            <Pressable
-              onPress={() => setConfirmDeleteOpen(true)}
-              className="min-h-[40px] flex-row items-center gap-1.5 rounded-md px-3"
-              style={{
-                backgroundColor: palette.dangerSoft,
-                borderWidth: 1,
-                borderColor: palette.dangerBorder,
-              }}>
-              <Ionicons name="trash-outline" size={15} color={palette.danger} />
-              <Text className="text-xs font-medium text-danger dark:text-danger-dark">
-                Papelera
-              </Text>
-            </Pressable>
+            <View className="flex-row items-center gap-2">
+              <Pressable
+                disabled={isUpdatingMeta}
+                onPress={() => void handleToggleArchive()}
+                className="min-h-[40px] flex-row items-center gap-1.5 rounded-md border border-hairline bg-surface px-3 dark:border-hairline-dark dark:bg-surface-dark">
+                <Ionicons
+                  name={isArchived ? 'refresh-outline' : 'archive-outline'}
+                  size={15}
+                  color={palette.ink}
+                />
+                <Text className="text-xs font-medium text-ink dark:text-ink-dark">
+                  {isArchived ? 'Desarchivar' : 'Archivar'}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => setConfirmDeleteOpen(true)}
+                className="min-h-[40px] flex-row items-center gap-1.5 rounded-md px-3"
+                style={{
+                  backgroundColor: palette.dangerSoft,
+                  borderWidth: 1,
+                  borderColor: palette.dangerBorder,
+                }}>
+                <Ionicons name="trash-outline" size={15} color={palette.danger} />
+                <Text className="text-xs font-medium text-danger dark:text-danger-dark">
+                  Papelera
+                </Text>
+              </Pressable>
+            </View>
           ) : null}
         </View>
 
@@ -290,7 +326,12 @@ export default function ProjectDetailScreen() {
                       {project.description}
                     </Text>
                   ) : null}
-                  <Text className="mt-1 font-mono text-xs text-subtext dark:text-subtext-dark">
+                  <Text
+                    className={`mt-1 font-mono text-xs ${
+                      projectOverdue
+                        ? 'font-medium text-danger dark:text-danger-dark'
+                        : 'text-subtext dark:text-subtext-dark'
+                    }`}>
                     {formatDateRange(project.startDate, project.endDate)}
                   </Text>
                 </View>
@@ -316,38 +357,60 @@ export default function ProjectDetailScreen() {
                   </View>
                 </View>
 
-                {/* Selector de estado */}
+                {/* Estado actual (automático) + aviso de plazo vencido */}
                 <View
                   className="gap-2 pt-3"
                   style={{ borderTopWidth: 1, borderTopColor: palette.hairline }}>
-                  <Text className="text-xs font-medium uppercase tracking-wider text-subtext dark:text-subtext-dark">
-                    Estado
-                  </Text>
-                  <View className="flex-row flex-wrap gap-1.5">
-                    {ALL_STATUSES.map((st) => {
-                      const active = project.status === st;
-                      return (
-                        <Pressable
-                          key={st}
-                          disabled={isUpdatingMeta}
-                          onPress={() => void handleStatusChange(st)}
-                          className={`min-h-[36px] items-center justify-center rounded-md border px-3 ${
-                            active
-                              ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
-                              : 'border-hairline bg-elevated dark:border-hairline-dark dark:bg-elevated-dark'
-                          }`}>
-                          <Text
-                            className={`text-xs font-medium ${
-                              active
-                                ? 'text-primary-text dark:text-primary-text-dark'
-                                : 'text-subtext dark:text-subtext-dark'
-                            }`}>
-                            {st}
+                  <View className="flex-row flex-wrap items-center justify-between gap-2">
+                    <Text className="text-xs font-medium uppercase tracking-wider text-subtext dark:text-subtext-dark">
+                      Estado actual
+                    </Text>
+
+                    <View className="flex-row items-center gap-1.5">
+                      {projectOverdue ? (
+                        <View
+                          className="flex-row items-center gap-1 rounded px-2 py-0.5"
+                          style={{
+                            backgroundColor: palette.dangerSoft,
+                            borderWidth: 1,
+                            borderColor: palette.dangerBorder,
+                          }}>
+                          <Ionicons name="alert-circle-outline" size={13} color={palette.danger} />
+                          <Text className="font-mono text-xs font-semibold text-danger dark:text-danger-dark">
+                            Plazo vencido
                           </Text>
-                        </Pressable>
-                      );
-                    })}
+                        </View>
+                      ) : null}
+
+                      <View
+                        className="rounded px-2.5 py-1"
+                        style={{
+                          backgroundColor: statusAccent.soft,
+                          borderWidth: 1,
+                          borderColor: statusAccent.border,
+                          borderStyle: isArchived ? 'dashed' : 'solid',
+                        }}>
+                        <Text
+                          className="font-mono text-xs font-semibold"
+                          style={{
+                            color: isDark ? statusAccent.textDark : statusAccent.textLight,
+                          }}>
+                          {project.status}
+                        </Text>
+                      </View>
+                    </View>
                   </View>
+
+                  {projectOverdue ? (
+                    <Text className="text-xs leading-5 text-danger dark:text-danger-dark">
+                      La fecha de fin ya pasó y todavía quedan tareas pendientes por completar.
+                    </Text>
+                  ) : (
+                    <Text className="text-xs leading-5 text-subtext dark:text-subtext-dark">
+                      El estado cambia automáticamente según la fecha de inicio y las tareas
+                      completadas.
+                    </Text>
+                  )}
                 </View>
 
                 {/* Selector de color de acento */}

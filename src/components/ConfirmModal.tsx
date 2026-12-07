@@ -73,6 +73,7 @@ export function ConfirmModal({
             transparent
             animationType="none"
             statusBarTranslucent
+            navigationBarTranslucent
             onRequestClose={() => {
                 if (!isLoading) onCancel();
             }}>

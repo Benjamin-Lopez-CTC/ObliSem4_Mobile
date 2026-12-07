@@ -2,6 +2,7 @@ import React from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/context/ThemeContext';
+import { isProjectOverdue } from '@/services/projectsService';
 import { getAccentPalette, tokens } from '@/theme/tokens';
 import type { ProjectReadDTO, ProjectStatus } from '@/types/api';
 import { formatDateRange } from '@/utils/format';
@@ -11,7 +12,7 @@ interface ProjectCardProps {
     compact?: boolean;
     isBusy?: boolean;
     onPress?: () => void;
-    onCycleStatus?: () => void;
+    onArchive?: () => void;
     onDelete?: () => void;
 }
 
@@ -33,7 +34,7 @@ export function ProjectCard({
     compact = false,
     isBusy = false,
     onPress,
-    onCycleStatus,
+    onArchive,
     onDelete,
 }: ProjectCardProps) {
     const { isDark } = useAppTheme();
@@ -42,6 +43,7 @@ export function ProjectCard({
     const accent = getAccentPalette(project.accentColor);
     const statusAccent = getStatusAccent(project.status);
     const isArchived = project.status === 'Archivado';
+    const isOverdue = isProjectOverdue(project);
     const clampedProgress = Math.min(100, Math.max(0, project.progressPercent || 0));
 
     return (
@@ -74,21 +76,38 @@ export function ProjectCard({
                         </Text>
                     </View>
 
-                    <View
-                        className="rounded px-2 py-0.5"
-                        style={{
-                            backgroundColor: statusAccent.soft,
-                            borderWidth: 1,
-                            borderColor: statusAccent.border,
-                            borderStyle: isArchived ? 'dashed' : 'solid',
-                        }}>
-                        <Text
-                            className="font-mono text-[11px] font-medium"
+                    <View className="flex-row items-center gap-1.5">
+                        {isOverdue ? (
+                            <View
+                                className="flex-row items-center gap-1 rounded px-1.5 py-0.5"
+                                style={{
+                                    backgroundColor: palette.dangerSoft,
+                                    borderWidth: 1,
+                                    borderColor: palette.dangerBorder,
+                                }}>
+                                <Ionicons name="alert-circle-outline" size={12} color={palette.danger} />
+                                <Text className="font-mono text-[10px] font-semibold text-danger dark:text-danger-dark">
+                                    Vencido
+                                </Text>
+                            </View>
+                        ) : null}
+
+                        <View
+                            className="rounded px-2 py-0.5"
                             style={{
-                                color: isDark ? statusAccent.textDark : statusAccent.textLight,
-                        }}>
-                            {project.status}
-                        </Text>
+                                backgroundColor: statusAccent.soft,
+                                borderWidth: 1,
+                                borderColor: statusAccent.border,
+                                borderStyle: isArchived ? 'dashed' : 'solid',
+                            }}>
+                            <Text
+                                className="font-mono text-[11px] font-medium"
+                                style={{
+                                    color: isDark ? statusAccent.textDark : statusAccent.textLight,
+                            }}>
+                                {project.status}
+                            </Text>
+                        </View>
                     </View>
                 </View>
 
@@ -106,7 +125,11 @@ export function ProjectCard({
                     <View className="flex-row items-center justify-between gap-2">
                         <Text
                             numberOfLines={1}
-                            className="flex-1 font-mono text-xs text-subtext dark:text-subtext-dark">
+                            className={`flex-1 font-mono text-xs ${
+                                isOverdue
+                                    ? 'font-medium text-danger dark:text-danger-dark'
+                                    : 'text-subtext dark:text-subtext-dark'
+                            }`}>
                             {formatDateRange(project.startDate, project.endDate)}
                         </Text>
                         <Text className="font-mono text-xs font-medium text-ink dark:text-ink-dark">
@@ -125,28 +148,30 @@ export function ProjectCard({
                     </View>
                 </View>
 
-                {/* Acciones rápidas opcionales (usadas en la pantalla de Proyectos) */}
-                {onCycleStatus || onDelete ? (
+                {/* Acciones rápidas (Archivar junto a Papelera) */}
+                {onArchive || onDelete ? (
                     <View
-                        className="flex-row items-center justify-between gap-2 pt-3"
+                        className="flex-row items-center justify-end gap-2 pt-3"
                         style={{ borderTopWidth: 1, borderTopColor: palette.hairline }}>
-                        {onCycleStatus ? (
+                        {onArchive ? (
                             <Pressable
                                 disabled={isBusy}
-                                onPress={onCycleStatus}
-                                className="min-h-[40px] flex-1 flex-row items-center justify-center gap-1.5 rounded-md border border-hairline bg-elevated px-3 dark:border-hairline-dark dark:bg-elevated-dark">
+                                onPress={onArchive}
+                                className="min-h-[40px] flex-row items-center justify-center gap-1.5 rounded-md border border-hairline bg-elevated px-3 dark:border-hairline-dark dark:bg-elevated-dark">
                                 {isBusy ? (
                                     <ActivityIndicator size="small" color={palette.ink} />
                                 ) : (
-                                    <Ionicons name="sync-outline" size={15} color={palette.ink} />
+                                    <Ionicons
+                                        name={isArchived ? 'refresh-outline' : 'archive-outline'}
+                                        size={15}
+                                        color={palette.ink}
+                                    />
                                 )}
                                 <Text className="text-xs font-medium text-ink dark:text-ink-dark">
-                                    Cambiar estado
+                                    {isArchived ? 'Desarchivar' : 'Archivar'}
                                 </Text>
                             </Pressable>
-                        ) : (
-                            <View className="flex-1" />
-                        )}
+                        ) : null}
 
                         {onDelete ? (
                             <Pressable

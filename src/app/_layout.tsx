@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { Slot, useRouter, useSegments } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
 import {
   Inter_400Regular,
@@ -72,14 +73,16 @@ export default function RootLayout() {
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1}}>
-      <AuthProvider>
-        <ThemeProvider>
-          <ToastProvider>
-            <NavigationGuard />
-          </ToastProvider>
-        </ThemeProvider>
-      </AuthProvider>
-    </GestureHandlerRootView>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+      <GestureHandlerRootView style={{ flex: 1}}>
+        <AuthProvider>
+          <ThemeProvider>
+            <ToastProvider>
+              <NavigationGuard />
+            </ToastProvider>
+          </ThemeProvider>
+        </AuthProvider>
+      </GestureHandlerRootView>
+    </SafeAreaProvider>
   )
 }

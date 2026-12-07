@@ -70,7 +70,7 @@ function formatSelectedHeading(dateKey: string): string {
 }
 
 export default function CalendarScreen() {
-  const { isAuthenticated, projectsVersion } = useAuth();
+  const { isAuthenticated, projectsVersion, notifyProjectsChanged } = useAuth();
   const { isDark } = useAppTheme();
   const toast = useToast();
   const palette = isDark ? tokens.themes.dark : tokens.themes.light;
@@ -154,7 +154,26 @@ export default function CalendarScreen() {
   }, [tasks]);
 
   const cells = useMemo(() => buildMonthGrid(viewYear, viewMonth), [viewYear, viewMonth]);
+  // Divide las celdas en filas exactas de 7 columnas (Lun..Dom) para evitar desbordes por redondeo
+  const weeks = useMemo(() => {
+    const rows: CalendarCell[][] = [];
+    for (let i = 0; i < cells.length; i += 7) {
+      rows.push(cells.slice(i, i + 7));
+    }
+    return rows;
+  }, [cells]);
   const selectedTasks = tasksByDay[selectedKey] ?? [];
+
+  // Fecha preseleccionada (18:00 local, o 23:59 si es hoy y ya pasaron las 18:00) al crear tarea desde el calendario
+  const selectedDefaultDueDate = useMemo(() => {
+    const parts = selectedKey.split('-').map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+    const candidate = new Date(parts[0], parts[1] - 1, parts[2], 18, 0, 0, 0);
+    if (selectedKey === todayKey && candidate.getTime() < Date.now()) {
+      return new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 0, 0);
+    }
+    return candidate;
+  }, [selectedKey, todayKey]);
 
   const goToPrevMonth = () => {
     if (viewMonth === 0) {
@@ -195,6 +214,10 @@ export default function CalendarScreen() {
         });
       } else {
         await tasksService.complete(task.id);
+      }
+      if (task.idProject) {
+        await projectsService.reconcileById(task.idProject);
+        notifyProjectsChanged();
       }
       toast.showSuccess('Tarea completada.');
       await loadData(true);
@@ -305,10 +328,10 @@ export default function CalendarScreen() {
             </Pressable>
           </View>
 
-          {/* Días de la semana */}
+          {/* Días de la semana (7 columnas iguales con flex-1) */}
           <View className="mb-1.5 flex-row">
             {WEEKDAYS.map((day) => (
-              <View key={day} className="w-[14.2857%] items-center py-1">
+              <View key={day} className="flex-1 items-center py-1">
                 <Text className="font-mono text-[11px] font-medium uppercase text-subtext dark:text-subtext-dark">
                   {day}
                 </Text>
@@ -316,72 +339,78 @@ export default function CalendarScreen() {
             ))}
           </View>
 
-          {/* Grilla de días */}
-          <View className="flex-row flex-wrap">
-            {cells.map((cell) => {
-              const dayTasks = tasksByDay[cell.key] ?? [];
-              const isSelected = cell.key === selectedKey;
-              const isToday = cell.key === todayKey;
+          {/* Grilla de días agrupada por semanas de 7 columnas exactas */}
+          <View className="gap-1">
+            {weeks.map((week, weekIdx) => (
+              <View key={week[0]?.key ?? weekIdx} className="flex-row">
+                {week.map((cell) => {
+                  const dayTasks = tasksByDay[cell.key] ?? [];
+                  const isSelected = cell.key === selectedKey;
+                  const isToday = cell.key === todayKey;
 
-              // Hasta 3 puntos de color por día
-              const dots = dayTasks.slice(0, 3).map((t) => {
-                const effColor =
-                  t.idProject && projectsById[t.idProject]
-                    ? projectsById[t.idProject].accentColor
-                    : t.accentColor;
-                const isOverdue =
-                  !t.completedAt && t.dueDate ? new Date(t.dueDate).getTime() < Date.now() : false;
-                if (isOverdue && !effColor) return palette.danger;
-                return getAccentPalette(effColor).solid;
-              });
+                  // Hasta 3 puntos de color por día
+                  const dots = dayTasks.slice(0, 3).map((t) => {
+                    const effColor =
+                      t.idProject && projectsById[t.idProject]
+                        ? projectsById[t.idProject].accentColor
+                        : t.accentColor;
+                    const isOverdue =
+                      !t.completedAt && t.dueDate
+                        ? new Date(t.dueDate).getTime() < Date.now()
+                        : false;
+                    if (isOverdue && !effColor) return palette.danger;
+                    return getAccentPalette(effColor).solid;
+                  });
 
-              return (
-                <Pressable
-                  key={cell.key}
-                  onPress={() => {
-                    setSelectedKey(cell.key);
-                    if (!cell.inCurrentMonth) {
-                      setViewYear(cell.date.getFullYear());
-                      setViewMonth(cell.date.getMonth());
-                    }
-                  }}
-                  className="w-[14.2857%] items-center py-1">
-                  <View
-                    className={`h-11 w-11 items-center justify-center rounded-lg ${
-                      isSelected ? 'bg-primary-bg dark:bg-primary-bg-dark' : ''
-                    }`}
-                    style={
-                      !isSelected && isToday
-                        ? { borderWidth: 1.5, borderColor: palette.ink }
-                        : undefined
-                    }>
-                    <Text
-                      className={`font-mono text-xs font-medium ${
-                        isSelected
-                          ? 'text-primary-text dark:text-primary-text-dark'
-                          : cell.inCurrentMonth
-                            ? 'text-ink dark:text-ink-dark'
-                            : 'text-muted-text opacity-45 dark:text-muted-text-dark'
-                      }`}>
-                      {cell.date.getDate()}
-                    </Text>
+                  return (
+                    <Pressable
+                      key={cell.key}
+                      onPress={() => {
+                        setSelectedKey(cell.key);
+                        if (!cell.inCurrentMonth) {
+                          setViewYear(cell.date.getFullYear());
+                          setViewMonth(cell.date.getMonth());
+                        }
+                      }}
+                      className="flex-1 items-center py-0.5">
+                      <View
+                        className={`h-10 w-10 items-center justify-center rounded-lg ${
+                          isSelected ? 'bg-primary-bg dark:bg-primary-bg-dark' : ''
+                        }`}
+                        style={
+                          !isSelected && isToday
+                            ? { borderWidth: 1.5, borderColor: palette.ink }
+                            : undefined
+                        }>
+                        <Text
+                          className={`font-mono text-xs font-medium ${
+                            isSelected
+                              ? 'text-primary-text dark:text-primary-text-dark'
+                              : cell.inCurrentMonth
+                                ? 'text-ink dark:text-ink-dark'
+                                : 'text-muted-text opacity-45 dark:text-muted-text-dark'
+                          }`}>
+                          {cell.date.getDate()}
+                        </Text>
 
-                    {/* Puntos indicadores de tareas */}
-                    <View className="mt-1 h-1.5 flex-row items-center gap-0.5">
-                      {dots.map((dotColor, idx) => (
-                        <View
-                          key={idx}
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{
-                            backgroundColor: isSelected ? palette.primaryText : dotColor,
-                          }}
-                        />
-                      ))}
-                    </View>
-                  </View>
-                </Pressable>
-              );
-            })}
+                        {/* Puntos indicadores de tareas */}
+                        <View className="mt-0.5 h-1.5 flex-row items-center gap-0.5">
+                          {dots.map((dotColor, idx) => (
+                            <View
+                              key={idx}
+                              className="h-1.5 w-1.5 rounded-full"
+                              style={{
+                                backgroundColor: isSelected ? palette.primaryText : dotColor,
+                              }}
+                            />
+                          ))}
+                        </View>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
           </View>
         </View>
 
@@ -440,6 +469,7 @@ export default function CalendarScreen() {
       <CreateTaskModal
         visible={isCreateTaskOpen}
         projects={projects}
+        defaultDueDate={selectedDefaultDueDate}
         onClose={() => setIsCreateTaskOpen(false)}
         onCreated={() => void loadData(true)}
       />
