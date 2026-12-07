@@ -41,6 +41,7 @@ export default function DrawerLayout() {
             }}>
             <Drawer.Screen name="index" options={{ title: 'Panel' }} />
             <Drawer.Screen name="tasks" options={{ title: 'Todas las tareas' }} />
+            <Drawer.Screen name="calendar" options={{ title: 'Calendario' }} />
             <Drawer.Screen name="projects/index" options={{ title: 'Proyectos' }} />
             <Drawer.Screen name="projects/[id]" options={{ title: 'Detalle de proyecto' }} />
             <Drawer.Screen name="trash" options={{ title: 'Papelera' }} />
