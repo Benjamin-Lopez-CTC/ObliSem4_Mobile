@@ -29,9 +29,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     const id = Date.now();
     setToast({ id, text, kind });
 
-    timerRef.current = setTimeout(() => {
-      setToast((current) => (current?.id === id ? null : current));
-    }, 3800);
+    timerRef.current = setTimeout(
+      () => {
+        setToast((current) => (current?.id === id ? null : current));
+      },
+      kind === 'error' ? 8000 : 3800
+    );
   }, []);
 
   const showInfo = useCallback((text: string) => show(text, 'info'), [show]);

@@ -63,13 +63,23 @@ export const tasksService = {
   },
 
   // Sube el único archivo adjunto permitido (máx. 10 MB) mediante multipart/form-data
-  uploadAttachment(taskId: number, file: { uri: string; name: string; mimeType?: string }) {
+  // En Expo SDK 58+, fetch/FormData no acepta el formato viejo { uri, name, type }: requiere Blob o un objeto con .bytes()
+  async uploadAttachment(taskId: number, file: { uri: string; name: string; mimeType?: string }) {
+    const safeName = file.name?.trim() || 'archivo';
+    const safeType = file.mimeType?.trim() || 'application/octet-stream';
+
+    const localResponse = await fetch(file.uri);
+    const arrayBuffer = await localResponse.arrayBuffer();
+    const bytes = new Uint8Array(arrayBuffer);
+
     const formData = new FormData();
-    formData.append('file', {
-      uri: file.uri,
-      name: file.name,
-      type: file.mimeType || 'application/octet-stream',
-    } as unknown as Blob);
+    const filePart = {
+      name: safeName,
+      type: safeType,
+      bytes: async () => bytes,
+    };
+
+    formData.append('file', filePart as unknown as Blob, safeName);
 
     return apiRequest<TaskReadDto>(`/api/tasks/${taskId}/attachment`, {
       method: 'POST',

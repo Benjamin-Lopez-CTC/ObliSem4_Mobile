@@ -30,7 +30,9 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     fallbackError = 'Ocurrió un error al comunicarse con el servidor.',
   } = options;
 
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
 
   if (requiresAuth && authToken) {
     headers.Authorization = `Bearer ${authToken}`;
@@ -50,12 +52,14 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       headers,
       body: formData ? formData : body !== undefined ? JSON.stringify(body) : undefined,
     });
-  } catch {
+  } catch (err) {
+    console.warn('[apiClient network error]', method, `${baseUrl}${cleanPath}`, err);
     throw new ApiError(0, 'No se pudo conectar con la API. Verificá tu red y la URL del servidor.');
   }
 
   if (!response.ok) {
     const raw = await response.text();
+    console.warn('[apiClient http error]', response.status, method, cleanPath, raw);
     const message = parseApiErrorMessage(raw, fallbackError);
 
     if (response.status === 401 && requiresAuth) {

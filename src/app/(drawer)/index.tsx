@@ -15,6 +15,7 @@ import { useToast } from '@/context/ToastContext';
 import { getCurrentForegroundLocation } from '@/services/locationService';
 import { projectsService } from '@/services/projectsService';
 import { tasksService } from '@/services/tasksService';
+import { CreateTaskModal } from '@/components/CreateTaskModal';
 import { getAccentPalette, tokens } from '@/theme/tokens';
 import type {
     AccentColor,
@@ -42,6 +43,9 @@ export default function DashboardScreen() {
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+    // Tareas
+    const [isCreateTaskOpen, setIsCreateTaskOpen] = useState(false);
 
     // Filtros locales del tablero
     const [activeBucket, setActiveBucket] = useState<BucketKey>('today');
@@ -216,7 +220,7 @@ export default function DashboardScreen() {
                 </View>
 
                 <Pressable
-                    onPress={() => toast.showInfo('Próximamente: modal para crear tareas.')}
+                    onPress={() => setIsCreateTaskOpen(true)}
                     className="min-h-[44px] flex-row items-center justify-center rounded-md bg-primary-bg px-3.5 active:opacity-80 dark:bg-primary-bg-dark">
                     <Text className="text-xs font-medium text-primary-text dark:text-primary-text-dark">
                     + Nueva tarea
@@ -701,11 +705,18 @@ export default function DashboardScreen() {
                                 )}
 
                                 {hasZone && (
-                                    <View className="flex-row items-center gap-1 rounded border border-hairline bg-elevated px-1.5 py-0.5 dark:border-hairline-dark dark:bg-elevated-dark">
-                                    <Ionicons name="location-outline" size={11} color={palette.subtext} />
-                                    <Text className="font-mono text-[10px] text-subtext dark:text-subtext-dark">
-                                        {task.zoneAddress || 'Zona'} ({task.zoneRadiusMeters}m)
-                                    </Text>
+                                    <View className="max-w-full rounded border border-hairline bg-elevated px-2 py-1 dark:border-hairline-dark dark:bg-elevated-dark">
+                                        <View className="flex-row items-center gap-1">
+                                            <Ionicons name="location-outline" size={12} color={palette.subtext} />
+                                            <Text className="font-mono text-[10px] font-medium text-subtext dark:text-subtext-dark">
+                                                Zona ({task.zoneRadiusMeters}m)
+                                            </Text>
+                                        </View>
+                                        {task.zoneAddress ? (
+                                            <Text className="mt-0.5 font-mono text-[10px] leading-4 text-subtext dark:text-subtext-dark">
+                                                {task.zoneAddress}
+                                            </Text>
+                                        ) : null}
                                     </View>
                                 )}
 
@@ -814,6 +825,14 @@ export default function DashboardScreen() {
                 <Ionicons name="shield-checkmark-outline" size={20} color={palette.ink} />
                 </Pressable>
             )}
+
+            {/* Modal de creacion de tarea */}
+            <CreateTaskModal
+                visible={isCreateTaskOpen}
+                projects={projects}
+                onClose={() => setIsCreateTaskOpen(false)}
+                onCreated={() => void loadData(true)}
+            />
         </View>
     );
 }
