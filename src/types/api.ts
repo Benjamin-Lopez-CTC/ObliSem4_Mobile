@@ -130,6 +130,8 @@ export interface TaskZoneCompleteDto {
   zoneLongitude: number;
 }
 
+export type TaskSortBy = 'name' | 'priority' | 'dueDate' | 'createdAt' | 'completedAt';
+
 export interface TaskFilterDto {
   userId?: number;
   projectId?: number;
@@ -145,6 +147,8 @@ export interface TaskFilterDto {
   hasSubtasks?: boolean;
   hasLocation?: boolean;
   hasAttachment?: boolean;
+  sortBy?: TaskSortBy;
+  sortDesc?: boolean;
   page?: number;
   pageSize?: number;
 }

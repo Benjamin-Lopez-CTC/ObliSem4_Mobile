@@ -27,6 +27,8 @@ function buildTaskQuery(filter: TaskFilterDto): string {
   params.append('hasSubtasks', String(Boolean(filter.hasSubtasks)));
   params.append('hasLocation', String(Boolean(filter.hasLocation)));
   params.append('hasAttachment', String(Boolean(filter.hasAttachment)));
+  if (filter.sortBy) params.append('sortBy', filter.sortBy);
+  if (filter.sortDesc !== undefined) params.append('sortDesc', String(filter.sortDesc));
   params.append('page', String(filter.page ?? 1));
   params.append('pageSize', String(filter.pageSize ?? 10));
 
