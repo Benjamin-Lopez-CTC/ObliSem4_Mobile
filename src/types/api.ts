@@ -12,6 +12,7 @@ export interface UserReadDto {
   email: string;
   role: UserRole;
   theme: ThemePreference;
+  isBlocked: boolean;
   createdAt: string;
 }
 
@@ -33,6 +34,10 @@ export interface UserRegisterDto {
 
 export interface UserThemeDto {
   theme: ThemePreference;
+}
+
+export interface UserBlockDto {
+  isBlocked: boolean;
 }
 
 export interface ProjectReadDTO {

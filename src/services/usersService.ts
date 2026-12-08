@@ -2,6 +2,7 @@ import { apiRequest } from './apiClient';
 import type {
   AuthResponseDto,
   ThemePreference,
+  UserBlockDto,
   UserLoginDto,
   UserReadDto,
   UserRegisterDto,
@@ -46,6 +47,15 @@ export const usersService = {
   getAllAdmin() {
     return apiRequest<UserReadDto[]>('/api/users', {
       fallbackError: 'No se pudieron cargar los usuarios.',
+    });
+  },
+
+  updateBlocked(id: number, isBlocked: boolean) {
+    const dto: UserBlockDto = { isBlocked };
+    return apiRequest<void>(`/api/users/${id}/block`, {
+      method: 'PATCH',
+      body: dto,
+      fallbackError: 'No se pudo actualizar el bloqueo del usuario.',
     });
   },
 };
