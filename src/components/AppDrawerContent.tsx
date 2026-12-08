@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { usePathname, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -26,7 +26,6 @@ export function AppDrawerContent({ navigation }: AppDrawerContentProps) {
   const toast = useToast();
 
   const [projects, setProjects] = useState<ProjectReadDTO[]>([]);
-  const [searchText, setSearchText] = useState('');
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
   const palette = isDark ? tokens.themes.dark : tokens.themes.light;
@@ -57,17 +56,6 @@ export function AppDrawerContent({ navigation }: AppDrawerContentProps) {
     setIsUserMenuOpen(false);
     navigation.closeDrawer();
     router.push(route as never);
-  }
-
-  function handleSearchSubmit() {
-    const q = searchText.trim();
-    setIsUserMenuOpen(false);
-    navigation.closeDrawer();
-    if (q) {
-      router.push({ pathname: '/(drawer)/tasks', params: { q } } as never);
-    } else {
-      router.push('/(drawer)/tasks' as never);
-    }
   }
 
   async function handleSelectTheme(next: ThemePreference) {
@@ -120,20 +108,6 @@ export function AppDrawerContent({ navigation }: AppDrawerContentProps) {
               Memorias
             </Text>
           </Pressable>
-
-          {/* Buscador rápido */}
-          <View className="mb-4 flex-row items-center rounded-md border border-hairline bg-canvas px-3 dark:border-hairline-dark dark:bg-canvas-dark">
-            <Ionicons name="search-outline" size={18} color={palette.mutedText} />
-            <TextInput
-              value={searchText}
-              onChangeText={setSearchText}
-              onSubmitEditing={handleSearchSubmit}
-              returnKeyType="search"
-              placeholder="Buscar tareas..."
-              placeholderTextColor={palette.mutedText}
-              className="min-h-[46px] flex-1 pl-2 text-sm text-ink dark:text-ink-dark"
-            />
-          </View>
 
           {/* Navegación principal */}
           <View className="mb-5 gap-1">
