@@ -16,11 +16,19 @@ interface AppDrawerContentProps {
   navigation: {
     closeDrawer: () => void;
   };
+  state?: {
+    history?: readonly { type: string; status?: string }[];
+    default?: string;
+  };
 }
 
-export function AppDrawerContent({ navigation }: AppDrawerContentProps) {
+export function AppDrawerContent({ navigation, state }: AppDrawerContentProps) {
   const router = useRouter();
   const pathname = usePathname();
+  const drawerEntry = state?.history
+    ? [...state.history].reverse().find((item) => item.type === 'drawer')
+    : undefined;
+  const isDrawerOpen = (drawerEntry?.status ?? state?.default ?? 'closed') === 'open';
   const { user, isAuthenticated, projectsVersion, signOut } = useAuth();
   const { preference, isDark, isUpdating, setThemePreference } = useAppTheme();
   const toast = useToast();
@@ -30,7 +38,7 @@ export function AppDrawerContent({ navigation }: AppDrawerContentProps) {
 
   const palette = isDark ? tokens.themes.dark : tokens.themes.light;
 
-  // Mantiene la lista lateral de proyectos sincronizada
+  // Mantiene la lista lateral de proyectos sincronizada al abrir el drawer o cambiar proyectos
   useEffect(() => {
     if (!isAuthenticated) {
       setProjects([]);
@@ -43,14 +51,14 @@ export function AppDrawerContent({ navigation }: AppDrawerContentProps) {
       .then((list) => {
         if (active) setProjects(list);
       })
-      .catch(() => {
-        // Silencioso en la carga lateral
+      .catch((err) => {
+        console.warn('[AppDrawerContent] Error al cargar proyectos:', err);
       });
 
     return () => {
       active = false;
     };
-  }, [isAuthenticated, projectsVersion]);
+  }, [isAuthenticated, projectsVersion, isDrawerOpen]);
 
   function navigateTo(route: string) {
     setIsUserMenuOpen(false);
@@ -96,7 +104,9 @@ export function AppDrawerContent({ navigation }: AppDrawerContentProps) {
   ];
 
   return (
-    <SafeAreaView className="flex-1 bg-surface dark:bg-surface-dark" edges={['top', 'bottom']}>
+    <SafeAreaView
+      style={{ flex: 1, backgroundColor: palette.surface }}
+      edges={['top', 'bottom']}>
       <View className="flex-1 justify-between px-3 py-3">
         <ScrollView showsVerticalScrollIndicator={false} className="flex-1">
           {/* Marca memorias */}

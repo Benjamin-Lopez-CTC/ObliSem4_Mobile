@@ -90,12 +90,12 @@ export const tasksService = {
     });
   },
 
-  // Completa la tarea; si tiene zona geográfica, envía las coordenadas GPS actuales
+  // Alterna el estado completado/pendiente; al completar con zona geográfica envía las coordenadas GPS actuales
   complete(taskId: number, coords?: TaskZoneCompleteDto) {
     return apiRequest<void>(`/api/tasks/${taskId}/complete`, {
       method: 'PATCH',
       body: coords,
-      fallbackError: 'No se pudo completar la tarea.',
+      fallbackError: 'No se pudo actualizar el estado de la tarea.',
     });
   },
 

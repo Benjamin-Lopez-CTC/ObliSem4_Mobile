@@ -126,12 +126,13 @@ export function TaskDetailModal({
   const isAnyBusy = isCompleting || isUploading || isDeleting;
 
   const handleComplete = async () => {
-    if (isDone || isAnyBusy) return;
+    if (isAnyBusy) return;
+    const wasDone = isDone;
     setErrorMessage(null);
     setIsCompleting(true);
 
     try {
-      if (hasZone) {
+      if (!wasDone && hasZone) {
         toast.showInfo('Verificando tu ubicación actual...');
         const coords = await getCurrentForegroundLocation();
         await tasksService.complete(currentTask.id, {
@@ -147,8 +148,10 @@ export function TaskDetailModal({
         notifyProjectsChanged();
       }
 
-      setCurrentTask((prev) => (prev ? { ...prev, completedAt: new Date().toISOString() } : prev));
-      toast.showSuccess('Tarea completada.');
+      setCurrentTask((prev) =>
+        prev ? { ...prev, completedAt: wasDone ? null : new Date().toISOString() } : prev
+      );
+      toast.showSuccess(wasDone ? 'Tarea marcada como pendiente.' : 'Tarea completada.');
       onChanged();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -160,7 +163,9 @@ export function TaskDetailModal({
           ? err.message
           : err instanceof Error
             ? err.message
-            : 'No se pudo completar la tarea.';
+            : wasDone
+              ? 'No se pudo desmarcar la tarea.'
+              : 'No se pudo completar la tarea.';
       setErrorMessage(msg);
       toast.showError(msg);
     } finally {
@@ -657,22 +662,20 @@ export function TaskDetailModal({
                   </Text>
                 </Pressable>
               ) : (
-                <View className="flex-row items-center gap-1.5 px-2">
-                  <Ionicons
-                    name="checkmark-done"
-                    size={18}
-                    color={isDark ? tokens.accents.green.textDark : tokens.accents.green.textLight}
-                  />
-                  <Text
-                    className="text-sm font-medium"
-                    style={{
-                      color: isDark
-                        ? tokens.accents.green.textDark
-                        : tokens.accents.green.textLight,
-                    }}>
-                    Tarea completada
+                <Pressable
+                  disabled={isAnyBusy}
+                  onPress={() => void handleComplete()}
+                  className="min-h-[44px] flex-1 flex-row items-center justify-center gap-2 rounded-md border border-hairline bg-surface px-4 dark:border-hairline-dark dark:bg-surface-dark"
+                  style={{ opacity: isCompleting ? 0.75 : 1 }}>
+                  {isCompleting ? (
+                    <ActivityIndicator size="small" color={palette.ink} />
+                  ) : (
+                    <Ionicons name="arrow-undo-outline" size={18} color={palette.ink} />
+                  )}
+                  <Text className="text-sm font-semibold text-ink dark:text-ink-dark">
+                    Marcar como pendiente
                   </Text>
-                </View>
+                </Pressable>
               )}
             </View>
           ) : null}

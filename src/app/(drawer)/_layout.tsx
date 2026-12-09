@@ -1,9 +1,14 @@
 import React from "react";
 import { Drawer } from 'expo-router/drawer';
+import type { DrawerContentComponentProps } from '@react-navigation/drawer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppDrawerContent } from '@/components/AppDrawerContent';
 import { useAppTheme } from "@/context/ThemeContext";
 import { tokens } from "@/theme/tokens";
+
+function renderDrawerContent(props: DrawerContentComponentProps) {
+    return <AppDrawerContent {...props} />;
+}
 
 export default function DrawerLayout() {
     const { isDark } = useAppTheme();
@@ -12,7 +17,7 @@ export default function DrawerLayout() {
 
     return (
         <Drawer
-            drawerContent={(props) => <AppDrawerContent {...props} />}
+            drawerContent={renderDrawerContent}
             screenOptions={{
                 drawerType: 'front',
                 swipeEdgeWidth: 40,

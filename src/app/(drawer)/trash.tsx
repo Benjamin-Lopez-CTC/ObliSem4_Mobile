@@ -8,7 +8,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { ProjectCard } from '@/components/ProjectCard';
@@ -17,28 +16,17 @@ import { TaskDetailModal } from '@/components/TaskDetailModal';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
-import {
-  getApiBaseUrl,
-  getDefaultApiBaseUrl,
-  resetApiBaseUrl,
-  setApiBaseUrl,
-  testApiConnection,
-} from '@/services/config';
 import { projectsService } from '@/services/projectsService';
 import { tasksService } from '@/services/tasksService';
-import { usersService } from '@/services/usersService';
 import { tokens } from '@/theme/tokens';
-import type { PagedResult, ProjectReadDTO, TaskAdminReadDto, UserReadDto } from '@/types/api';
+import type { PagedResult, ProjectReadDTO, TaskReadDto } from '@/types/api';
 import { ApiError } from '@/utils/errors';
-import { formatDateTime } from '@/utils/format';
 
-type AdminTab = 'users' | 'tasks' | 'projects' | 'server';
-type ProjectTrashScope = 'all' | 'active' | 'deleted';
+type TrashTab = 'tasks' | 'projects';
 
 const PAGE_SIZE = 10;
 
-export default function AdminScreen() {
-  const router = useRouter();
+export default function TrashScreen() {
   const { user, isAuthenticated, notifyProjectsChanged } = useAuth();
   const { isDark } = useAppTheme();
   const toast = useToast();
@@ -46,286 +34,204 @@ export default function AdminScreen() {
 
   const isAdmin = user?.role === 'Admin';
 
-  // Redirige inmediatamente si el usuario no es administrador
-  useEffect(() => {
-    if (isAuthenticated && user && user.role !== 'Admin') {
-      router.replace('/(drawer)' as never);
-    }
-  }, [isAuthenticated, user, router]);
+  const [activeTab, setActiveTab] = useState<TrashTab>('tasks');
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('users');
+  // Búsqueda con debounce para tareas y filtrado local para proyectos
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
 
-  // Estado compartido: usuarios (usado también para filtrar tareas por usuario)
-  const [users, setUsers] = useState<UserReadDto[]>([]);
-  const [userSearch, setUserSearch] = useState('');
-  const [isLoadingUsers, setIsLoadingUsers] = useState(true);
-  const [userToToggleBlock, setUserToToggleBlock] = useState<UserReadDto | null>(null);
-  const [isUpdatingBlock, setIsUpdatingBlock] = useState(false);
-
-  // Estado pestaña Tareas
-  const [tasksPaged, setTasksPaged] = useState<PagedResult<TaskAdminReadDto> | null>(null);
-  const [isLoadingTasks, setIsLoadingTasks] = useState(false);
-  const [taskSearchInput, setTaskSearchInput] = useState('');
-  const [debouncedTaskSearch, setDebouncedTaskSearch] = useState('');
-  const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
-  const [tasksShowDeleted, setTasksShowDeleted] = useState(false);
+  // Tareas en papelera (paginadas)
+  const [tasksPaged, setTasksPaged] = useState<PagedResult<TaskReadDto> | null>(null);
   const [tasksPage, setTasksPage] = useState(1);
-  const [selectedTask, setSelectedTask] = useState<TaskAdminReadDto | null>(null);
-  const [taskToHardDelete, setTaskToHardDelete] = useState<TaskAdminReadDto | null>(null);
-  const [isHardDeletingTask, setIsHardDeletingTask] = useState(false);
+  const [isLoadingTasks, setIsLoadingTasks] = useState(true);
 
-  // Estado pestaña Proyectos
-  const [projects, setProjects] = useState<ProjectReadDTO[]>([]);
-  const [isLoadingProjects, setIsLoadingProjects] = useState(false);
-  const [projectSearch, setProjectSearch] = useState('');
-  const [projectScope, setProjectScope] = useState<ProjectTrashScope>('all');
-  const [projectToHardDelete, setProjectToHardDelete] = useState<ProjectReadDTO | null>(null);
-  const [isHardDeletingProject, setIsHardDeletingProject] = useState(false);
+  // Proyectos en papelera + proyectos activos para mostrar el chip de proyecto en tareas
+  const [deletedProjects, setDeletedProjects] = useState<ProjectReadDTO[]>([]);
+  const [activeProjects, setActiveProjects] = useState<ProjectReadDTO[]>([]);
+  const [isLoadingProjects, setIsLoadingProjects] = useState(true);
 
-  // Estado pestaña Servidor API
-  const [activeBaseUrl, setActiveBaseUrl] = useState(getApiBaseUrl());
-  const [urlInput, setUrlInput] = useState(getApiBaseUrl());
-  const [isTestingServer, setIsTestingServer] = useState(false);
-  const [isSavingServer, setIsSavingServer] = useState(false);
-  const [serverFeedback, setServerFeedback] = useState<{ ok: boolean; message: string } | null>(
-    null
-  );
-
+  // Estado general y modales
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [busyTaskIds, setBusyTaskIds] = useState<Record<number, boolean>>({});
+  const [busyProjectIds, setBusyProjectIds] = useState<Record<number, boolean>>({});
+  const [selectedTask, setSelectedTask] = useState<TaskReadDto | null>(null);
+  const [taskToHardDelete, setTaskToHardDelete] = useState<TaskReadDto | null>(null);
+  const [projectToHardDelete, setProjectToHardDelete] = useState<ProjectReadDTO | null>(null);
+  const [isHardDeleting, setIsHardDeleting] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      const trimmed = taskSearchInput.trim();
-      setDebouncedTaskSearch((prev) => {
+      const trimmed = searchInput.trim();
+      setDebouncedSearch((prev) => {
         if (prev !== trimmed) setTasksPage(1);
         return trimmed;
       });
     }, 300);
     return () => clearTimeout(timer);
-  }, [taskSearchInput]);
+  }, [searchInput]);
 
-  const loadUsers = useCallback(async () => {
-    if (!isAuthenticated || !isAdmin) return;
-    setIsLoadingUsers(true);
-    setErrorMessage(null);
-    try {
-      const list = await usersService.getAllAdmin();
-      setUsers(list);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) return;
-      setErrorMessage(
-        err instanceof ApiError ? err.message : 'No se pudieron cargar los usuarios.'
-      );
-    } finally {
-      setIsLoadingUsers(false);
-    }
-  }, [isAuthenticated, isAdmin]);
-
-  const loadAdminTasks = useCallback(async () => {
-    if (!isAuthenticated || !isAdmin) return;
+  const loadDeletedTasks = useCallback(async () => {
+    if (!isAuthenticated) return;
     setIsLoadingTasks(true);
     setErrorMessage(null);
     try {
-      const res = await tasksService.getAllAdmin({
-        userId: selectedUserId ?? undefined,
-        search: debouncedTaskSearch || undefined,
-        isDeleted: tasksShowDeleted,
-        sortBy: 'createdAt',
-        sortDesc: true,
+      const res = await tasksService.getAll({
+        isDeleted: true,
+        search: debouncedSearch || undefined,
         page: tasksPage,
         pageSize: PAGE_SIZE,
       });
       setTasksPaged(res);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
-      setErrorMessage(err instanceof ApiError ? err.message : 'No se pudieron cargar las tareas.');
+      setErrorMessage(
+        err instanceof ApiError ? err.message : 'No se pudieron cargar las tareas eliminadas.'
+      );
     } finally {
       setIsLoadingTasks(false);
     }
-  }, [isAuthenticated, isAdmin, selectedUserId, debouncedTaskSearch, tasksShowDeleted, tasksPage]);
+  }, [isAuthenticated, debouncedSearch, tasksPage]);
 
-  const loadAdminProjects = useCallback(async () => {
-    if (!isAuthenticated || !isAdmin) return;
+  const loadProjects = useCallback(async () => {
+    if (!isAuthenticated) return;
     setIsLoadingProjects(true);
     setErrorMessage(null);
     try {
-      const list = await projectsService.getAllAdmin();
-      setProjects(list);
+      const [trashed, active] = await Promise.all([
+        projectsService.getAll({ isDeleted: true }),
+        projectsService.getAll({ isDeleted: false }),
+      ]);
+      setDeletedProjects(trashed);
+      setActiveProjects(active);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       setErrorMessage(
-        err instanceof ApiError ? err.message : 'No se pudieron cargar los proyectos.'
+        err instanceof ApiError ? err.message : 'No se pudieron cargar los proyectos eliminados.'
       );
     } finally {
       setIsLoadingProjects(false);
     }
-  }, [isAuthenticated, isAdmin]);
+  }, [isAuthenticated]);
 
   useEffect(() => {
-    void loadUsers();
-  }, [loadUsers]);
+    void loadDeletedTasks();
+  }, [loadDeletedTasks]);
 
   useEffect(() => {
-    if (activeTab === 'tasks') {
-      void loadAdminTasks();
-    }
-  }, [activeTab, loadAdminTasks]);
-
-  useEffect(() => {
-    if (activeTab === 'projects') {
-      void loadAdminProjects();
-    }
-  }, [activeTab, loadAdminProjects]);
-
-  useEffect(() => {
-    if (activeTab === 'server') {
-      const current = getApiBaseUrl();
-      setActiveBaseUrl(current);
-      setUrlInput(current);
-      setServerFeedback(null);
-    }
-  }, [activeTab]);
+    void loadProjects();
+  }, [loadProjects]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
     try {
-      if (activeTab === 'users') await loadUsers();
-      else if (activeTab === 'tasks') await Promise.all([loadUsers(), loadAdminTasks()]);
-      else if (activeTab === 'projects') await loadAdminProjects();
+      await Promise.all([loadDeletedTasks(), loadProjects()]);
     } finally {
       setIsRefreshing(false);
     }
   };
 
-  const handleConfirmToggleBlock = async () => {
-    if (!userToToggleBlock || isUpdatingBlock) return;
-    const nextBlocked = !userToToggleBlock.isBlocked;
-    setIsUpdatingBlock(true);
-
-    try {
-      await usersService.updateBlocked(userToToggleBlock.id, nextBlocked);
-      setUsers((prev) =>
-        prev.map((u) => (u.id === userToToggleBlock.id ? { ...u, isBlocked: nextBlocked } : u))
-      );
-      toast.showSuccess(
-        nextBlocked
-          ? `Se bloqueó el acceso de ${userToToggleBlock.email}.`
-          : `Se desbloqueó la cuenta de ${userToToggleBlock.email}.`
-      );
-      setUserToToggleBlock(null);
-    } catch (err) {
-      setUserToToggleBlock(null);
-      if (err instanceof ApiError && err.status === 401) return;
-      toast.showError(err instanceof ApiError ? err.message : 'No se pudo actualizar el bloqueo.');
-    } finally {
-      setIsUpdatingBlock(false);
-    }
-  };
-
-  const handleConfirmHardDeleteTask = async () => {
-    if (!taskToHardDelete || isHardDeletingTask) return;
-    setIsHardDeletingTask(true);
-
-    try {
-      await tasksService.hardDelete(taskToHardDelete.id);
-      toast.showSuccess('Tarea eliminada permanentemente.');
-      setTaskToHardDelete(null);
-      notifyProjectsChanged();
-      await loadAdminTasks();
-    } catch (err) {
-      setTaskToHardDelete(null);
-      if (err instanceof ApiError && err.status === 401) return;
-      toast.showError(err instanceof ApiError ? err.message : 'No se pudo eliminar la tarea.');
-    } finally {
-      setIsHardDeletingTask(false);
-    }
-  };
-
-  const handleConfirmHardDeleteProject = async () => {
-    if (!projectToHardDelete || isHardDeletingProject) return;
-    setIsHardDeletingProject(true);
-
-    try {
-      await projectsService.hardDelete(projectToHardDelete.id);
-      toast.showSuccess('Proyecto eliminado permanentemente.');
-      setProjectToHardDelete(null);
-      notifyProjectsChanged();
-      await loadAdminProjects();
-    } catch (err) {
-      setProjectToHardDelete(null);
-      if (err instanceof ApiError && err.status === 401) return;
-      toast.showError(err instanceof ApiError ? err.message : 'No se pudo eliminar el proyecto.');
-    } finally {
-      setIsHardDeletingProject(false);
-    }
-  };
-
-  const handleTestServer = async () => {
-    setIsTestingServer(true);
-    setServerFeedback(null);
-    try {
-      const res = await testApiConnection(urlInput);
-      setServerFeedback(res);
-    } finally {
-      setIsTestingServer(false);
-    }
-  };
-
-  const handleSaveServer = async () => {
-    setIsSavingServer(true);
-    setServerFeedback(null);
-    try {
-      const saved = await setApiBaseUrl(urlInput);
-      setActiveBaseUrl(saved);
-      setUrlInput(saved);
-      toast.showSuccess(`URL guardada: ${saved}`);
-    } finally {
-      setIsSavingServer(false);
-    }
-  };
-
-  const handleResetServer = async () => {
-    setIsSavingServer(true);
-    setServerFeedback(null);
-    try {
-      const restored = await resetApiBaseUrl();
-      setActiveBaseUrl(restored);
-      setUrlInput(restored);
-      toast.showInfo(`URL restablecida a ${restored}`);
-    } finally {
-      setIsSavingServer(false);
-    }
-  };
-
-  const filteredUsers = useMemo(() => {
-    const term = userSearch.trim().toLowerCase();
-    if (!term) return users;
-    return users.filter((u) => u.email.toLowerCase().includes(term) || String(u.id).includes(term));
-  }, [users, userSearch]);
-
-  const filteredProjects = useMemo(() => {
-    const term = projectSearch.trim().toLowerCase();
-    return projects.filter((p) => {
-      if (projectScope === 'active' && p.isDeleted) return false;
-      if (projectScope === 'deleted' && !p.isDeleted) return false;
-      if (term && !p.name.toLowerCase().includes(term)) return false;
-      return true;
-    });
-  }, [projects, projectSearch, projectScope]);
-
-  const projectsById = useMemo(() => {
-    const map: Record<number, ProjectReadDTO> = {};
-    for (const p of projects) map[p.id] = p;
+  // Mapa para resolver el nombre/color del proyecto en cada tarea
+  const projectMap = useMemo(() => {
+    const map = new Map<number, ProjectReadDTO>();
+    for (const p of activeProjects) map.set(p.id, p);
+    for (const p of deletedProjects) map.set(p.id, p);
     return map;
-  }, [projects]);
+  }, [activeProjects, deletedProjects]);
 
-  if (!isAdmin) {
-    return null;
+  // Filtro local por nombre o descripción para los proyectos eliminados
+  const filteredDeletedProjects = useMemo(() => {
+    const q = searchInput.trim().toLowerCase();
+    if (!q) return deletedProjects;
+    return deletedProjects.filter(
+      (p) => p.name.toLowerCase().includes(q) || (p.description ?? '').toLowerCase().includes(q)
+    );
+  }, [deletedProjects, searchInput]);
+
+  async function handleRestoreTask(task: TaskReadDto) {
+    if (busyTaskIds[task.id]) return;
+    setBusyTaskIds((prev) => ({ ...prev, [task.id]: true }));
+    try {
+      await tasksService.restore(task.id);
+      if (task.idProject) {
+        await projectsService.reconcileById(task.idProject);
+        notifyProjectsChanged();
+      }
+      toast.showSuccess('Tarea restaurada.');
+      await loadDeletedTasks();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      toast.showError(err instanceof ApiError ? err.message : 'No se pudo restaurar la tarea.');
+    } finally {
+      setBusyTaskIds((prev) => {
+        const next = { ...prev };
+        delete next[task.id];
+        return next;
+      });
+    }
   }
 
+  async function handleRestoreProject(project: ProjectReadDTO) {
+    if (busyProjectIds[project.id]) return;
+    setBusyProjectIds((prev) => ({ ...prev, [project.id]: true }));
+    try {
+      await projectsService.restore(project.id);
+      notifyProjectsChanged();
+      toast.showSuccess('Proyecto restaurado.');
+      await loadProjects();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      toast.showError(err instanceof ApiError ? err.message : 'No se pudo restaurar el proyecto.');
+    } finally {
+      setBusyProjectIds((prev) => {
+        const next = { ...prev };
+        delete next[project.id];
+        return next;
+      });
+    }
+  }
+
+  async function handleConfirmHardDeleteTask() {
+    if (!taskToHardDelete || isHardDeleting) return;
+    setIsHardDeleting(true);
+    try {
+      await tasksService.hardDelete(taskToHardDelete.id);
+      setTaskToHardDelete(null);
+      toast.showSuccess('Tarea eliminada permanentemente.');
+      await loadDeletedTasks();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      toast.showError(
+        err instanceof ApiError ? err.message : 'No se pudo eliminar la tarea permanentemente.'
+      );
+    } finally {
+      setIsHardDeleting(false);
+    }
+  }
+
+  async function handleConfirmHardDeleteProject() {
+    if (!projectToHardDelete || isHardDeleting) return;
+    setIsHardDeleting(true);
+    try {
+      await projectsService.hardDelete(projectToHardDelete.id);
+      setProjectToHardDelete(null);
+      notifyProjectsChanged();
+      toast.showSuccess('Proyecto eliminado permanentemente.');
+      await loadProjects();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      toast.showError(
+        err instanceof ApiError ? err.message : 'No se pudo eliminar el proyecto permanentemente.'
+      );
+    } finally {
+      setIsHardDeleting(false);
+    }
+  }
+
+  const tasksTotal = tasksPaged?.total ?? 0;
+  const projectsTotal = deletedProjects.length;
+  const totalPages = Math.max(1, tasksPaged?.totalPagina ?? 1);
   const taskItems = tasksPaged?.items ?? [];
-  const totalTaskPages = Math.max(1, tasksPaged?.totalPagina ?? 1);
 
   return (
     <View className="flex-1 bg-canvas dark:bg-canvas-dark">
@@ -340,700 +246,289 @@ export default function AdminScreen() {
           />
         }>
         {/* Encabezado */}
-        <View
-          className="flex-row items-center justify-between gap-2 pb-4"
-          style={{ borderBottomWidth: 1, borderBottomColor: palette.hairline }}>
-          <View className="flex-1">
-            <View className="flex-row items-center gap-2">
-              <Text className="text-xl font-semibold tracking-tight text-ink dark:text-ink-dark">
-                Administración
-              </Text>
-              <View
-                className="rounded px-2 py-0.5"
-                style={{
-                  backgroundColor: tokens.accents.purple.soft,
-                  borderWidth: 1,
-                  borderColor: tokens.accents.purple.border,
-                }}>
-                <Text
-                  className="font-mono text-[10px] font-semibold"
-                  style={{
-                    color: isDark
-                      ? tokens.accents.purple.textDark
-                      : tokens.accents.purple.textLight,
-                  }}>
-                  ADMIN
-                </Text>
-              </View>
-            </View>
-            <Text className="mt-1 text-xs text-subtext dark:text-subtext-dark">
-              Gestión global de cuentas, borrado definitivo y servidor.
+        <View className="gap-1">
+          <View className="flex-row items-center gap-2">
+            <Text className="text-xl font-semibold tracking-tight text-ink dark:text-ink-dark">
+              Papelera
             </Text>
+            <View className="rounded-full border border-hairline bg-surface px-2 py-0.5 dark:border-hairline-dark dark:bg-surface-dark">
+              <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
+                {tasksTotal + projectsTotal}
+              </Text>
+            </View>
           </View>
-
-          <Pressable
-            onPress={() => router.push('/(drawer)' as never)}
-            className="min-h-[40px] flex-row items-center gap-1.5 rounded-md border border-hairline bg-surface px-3 dark:border-hairline-dark dark:bg-surface-dark">
-            <Ionicons name="arrow-back" size={15} color={palette.ink} />
-            <Text className="text-xs font-medium text-ink dark:text-ink-dark">Panel</Text>
-          </Pressable>
+          <Text className="text-xs text-subtext dark:text-subtext-dark">
+            Revisá tus tareas y proyectos eliminados y restauralos cuando los necesites.
+          </Text>
         </View>
 
-        {/* Pestañas segmentadas */}
-        <View className="flex-row rounded-lg border border-hairline bg-elevated p-1 dark:border-hairline-dark dark:bg-elevated-dark">
+        {/* Pestañas: Tareas | Proyectos */}
+        <View className="flex-row gap-2">
           {(
             [
-              { key: 'users', label: 'Usuarios' },
-              { key: 'tasks', label: 'Tareas' },
-              { key: 'projects', label: 'Proyectos' },
-              { key: 'server', label: 'Servidor' },
-            ] as { key: AdminTab; label: string }[]
+              { key: 'tasks', label: 'Tareas', count: tasksTotal },
+              { key: 'projects', label: 'Proyectos', count: projectsTotal },
+            ] as { key: TrashTab; label: string; count: number }[]
           ).map((tab) => {
             const active = activeTab === tab.key;
             return (
               <Pressable
                 key={tab.key}
-                onPress={() => {
-                  setErrorMessage(null);
-                  setActiveTab(tab.key);
-                }}
-                className={`min-h-[40px] flex-1 items-center justify-center rounded-md border ${
+                onPress={() => setActiveTab(tab.key)}
+                className={`min-h-[44px] flex-1 flex-row items-center justify-center gap-2 rounded-md border px-3 ${
                   active
-                    ? 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
-                    : 'border-transparent'
+                    ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
+                    : 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
                 }`}>
                 <Text
-                  className={`text-xs font-medium ${
-                    active ? 'text-ink dark:text-ink-dark' : 'text-subtext dark:text-subtext-dark'
+                  className={`text-sm font-medium ${
+                    active
+                      ? 'text-primary-text dark:text-primary-text-dark'
+                      : 'text-subtext dark:text-subtext-dark'
                   }`}>
                   {tab.label}
+                </Text>
+                <Text
+                  className={`font-mono text-xs ${
+                    active
+                      ? 'text-primary-text dark:text-primary-text-dark'
+                      : 'text-muted-text dark:text-muted-text-dark'
+                  }`}>
+                  {tab.count}
                 </Text>
               </Pressable>
             );
           })}
         </View>
 
-        {errorMessage ? (
-          <View className="flex-row items-center justify-between gap-3 rounded-md border border-danger bg-danger-soft px-3 py-2.5 dark:border-danger-dark dark:bg-danger-soft-dark">
-            <Text className="flex-1 text-xs text-danger dark:text-danger-dark">{errorMessage}</Text>
-            <Pressable onPress={() => void handleRefresh()}>
-              <Text className="font-mono text-xs font-medium text-danger underline dark:text-danger-dark">
-                Reintentar
-              </Text>
+        {/* Buscador */}
+        <View className="min-h-[44px] flex-row items-center gap-2 rounded-md border border-hairline bg-surface px-3 dark:border-hairline-dark dark:bg-surface-dark">
+          <Ionicons name="search-outline" size={16} color={palette.subtext} />
+          <TextInput
+            value={searchInput}
+            onChangeText={setSearchInput}
+            placeholder={
+              activeTab === 'tasks'
+                ? 'Buscar tareas eliminadas...'
+                : 'Buscar proyectos eliminados...'
+            }
+            placeholderTextColor={palette.mutedText}
+            className="flex-1 py-2 text-sm text-ink dark:text-ink-dark"
+          />
+          {searchInput.length > 0 ? (
+            <Pressable onPress={() => setSearchInput('')} hitSlop={8}>
+              <Ionicons name="close-circle" size={16} color={palette.mutedText} />
             </Pressable>
+          ) : null}
+        </View>
+
+        {/* Mensaje de error */}
+        {errorMessage ? (
+          <View
+            className="rounded-lg p-3"
+            style={{
+              backgroundColor: palette.dangerSoft,
+              borderWidth: 1,
+              borderColor: palette.dangerBorder,
+            }}>
+            <Text className="text-xs text-danger dark:text-danger-dark">{errorMessage}</Text>
           </View>
         ) : null}
 
-        {/* ==================== PESTAÑA 1: USUARIOS ==================== */}
-        {activeTab === 'users' ? (
-          <View className="gap-3">
-            <View className="min-h-[44px] flex-row items-center rounded-lg border border-hairline bg-surface px-3 dark:border-hairline-dark dark:bg-surface-dark">
-              <Ionicons name="search-outline" size={17} color={palette.mutedText} />
-              <TextInput
-                value={userSearch}
-                onChangeText={setUserSearch}
-                placeholder="Filtrar usuarios por email o ID..."
-                placeholderTextColor={palette.mutedText}
-                className="flex-1 px-2 text-sm text-ink dark:text-ink-dark"
-              />
-              {userSearch.length > 0 ? (
-                <Pressable hitSlop={8} onPress={() => setUserSearch('')}>
-                  <Ionicons name="close-circle" size={17} color={palette.mutedText} />
-                </Pressable>
-              ) : null}
-            </View>
-
-            {isLoadingUsers && users.length === 0 ? (
-              <View className="items-center py-10">
-                <ActivityIndicator size="small" color={palette.ink} />
-              </View>
-            ) : filteredUsers.length === 0 ? (
-              <View className="items-center rounded-lg border border-dashed border-hairline-strong p-6 dark:border-hairline-strong-dark">
-                <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
-                  No se encontraron usuarios.
-                </Text>
-              </View>
-            ) : (
-              <View className="gap-2.5">
-                {filteredUsers.map((u) => {
-                  const isSelf = u.id === user?.id;
-                  const isUserAdmin = u.role === 'Admin';
-
-                  return (
-                    <View
-                      key={u.id}
-                      className="gap-3 rounded-lg border border-hairline bg-surface p-3.5 dark:border-hairline-dark dark:bg-surface-dark">
-                      <View className="flex-row items-start justify-between gap-2">
-                        <View className="flex-1 gap-1">
-                          <Text
-                            numberOfLines={1}
-                            className="text-sm font-semibold text-ink dark:text-ink-dark">
-                            {u.email}
-                          </Text>
-                          <Text className="font-mono text-[11px] text-subtext dark:text-subtext-dark">
-                            ID #{u.id} · Alta {formatDateTime(u.createdAt)}
-                          </Text>
-                        </View>
-
-                        <View className="flex-row items-center gap-1.5">
-                          {u.isBlocked ? (
-                            <View
-                              className="rounded px-2 py-0.5"
-                              style={{
-                                backgroundColor: palette.dangerSoft,
-                                borderWidth: 1,
-                                borderColor: palette.dangerBorder,
-                              }}>
-                              <Text className="font-mono text-[10px] font-semibold text-danger dark:text-danger-dark">
-                                Bloqueado
-                              </Text>
-                            </View>
-                          ) : null}
-
-                          <View
-                            className="rounded px-2 py-0.5"
-                            style={{
-                              backgroundColor: isUserAdmin
-                                ? tokens.accents.purple.soft
-                                : tokens.accents.neutral.soft,
-                              borderWidth: 1,
-                              borderColor: isUserAdmin
-                                ? tokens.accents.purple.border
-                                : tokens.accents.neutral.border,
-                            }}>
-                            <Text
-                              className="font-mono text-[10px] font-medium"
-                              style={{
-                                color: isUserAdmin
-                                  ? isDark
-                                    ? tokens.accents.purple.textDark
-                                    : tokens.accents.purple.textLight
-                                  : isDark
-                                    ? tokens.accents.neutral.textDark
-                                    : tokens.accents.neutral.textLight,
-                              }}>
-                              {u.role}
-                            </Text>
-                          </View>
-                        </View>
-                      </View>
-
-                      <View
-                        className="flex-row items-center justify-between gap-2 pt-2.5"
-                        style={{ borderTopWidth: 1, borderTopColor: palette.hairline }}>
-                        <Pressable
-                          onPress={() => {
-                            setSelectedUserId(u.id);
-                            setTasksPage(1);
-                            setActiveTab('tasks');
-                          }}
-                          className="min-h-[38px] flex-row items-center gap-1.5 rounded-md border border-hairline bg-elevated px-3 dark:border-hairline-dark dark:bg-elevated-dark">
-                          <Ionicons name="list-outline" size={15} color={palette.ink} />
-                          <Text className="text-xs font-medium text-ink dark:text-ink-dark">
-                            Ver tareas
-                          </Text>
-                        </Pressable>
-
-                        {isSelf ? (
-                          <View className="rounded border border-dashed border-hairline-strong px-2.5 py-1.5 dark:border-hairline-strong-dark">
-                            <Text className="font-mono text-[11px] text-subtext dark:text-subtext-dark">
-                              Tu cuenta actual
-                            </Text>
-                          </View>
-                        ) : (
-                          <Pressable
-                            onPress={() => setUserToToggleBlock(u)}
-                            className="min-h-[38px] flex-row items-center gap-1.5 rounded-md px-3"
-                            style={{
-                              backgroundColor: u.isBlocked
-                                ? tokens.accents.green.soft
-                                : palette.dangerSoft,
-                              borderWidth: 1,
-                              borderColor: u.isBlocked
-                                ? tokens.accents.green.border
-                                : palette.dangerBorder,
-                            }}>
-                            <Ionicons
-                              name={u.isBlocked ? 'lock-open-outline' : 'ban-outline'}
-                              size={15}
-                              color={
-                                u.isBlocked
-                                  ? isDark
-                                    ? tokens.accents.green.textDark
-                                    : tokens.accents.green.textLight
-                                  : palette.danger
-                              }
-                            />
-                            <Text
-                              className="text-xs font-medium"
-                              style={{
-                                color: u.isBlocked
-                                  ? isDark
-                                    ? tokens.accents.green.textDark
-                                    : tokens.accents.green.textLight
-                                  : palette.danger,
-                              }}>
-                              {u.isBlocked ? 'Desbloquear' : 'Bloquear'}
-                            </Text>
-                          </Pressable>
-                        )}
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-            )}
-          </View>
-        ) : null}
-
-        {/* ==================== PESTAÑA 2: TAREAS ==================== */}
+        {/* Contenido pestaña Tareas */}
         {activeTab === 'tasks' ? (
-          <View className="gap-3">
-            {/* Buscador + selector Activas / En papelera */}
-            <View className="min-h-[44px] flex-row items-center rounded-lg border border-hairline bg-surface px-3 dark:border-hairline-dark dark:bg-surface-dark">
-              <Ionicons name="search-outline" size={17} color={palette.mutedText} />
-              <TextInput
-                value={taskSearchInput}
-                onChangeText={setTaskSearchInput}
-                placeholder="Buscar tareas de cualquier usuario..."
-                placeholderTextColor={palette.mutedText}
-                className="flex-1 px-2 text-sm text-ink dark:text-ink-dark"
-              />
-              {taskSearchInput.length > 0 ? (
-                <Pressable
-                  hitSlop={8}
-                  onPress={() => {
-                    setTaskSearchInput('');
-                    setDebouncedTaskSearch('');
-                    setTasksPage(1);
-                  }}>
-                  <Ionicons name="close-circle" size={17} color={palette.mutedText} />
-                </Pressable>
-              ) : null}
+          isLoadingTasks ? (
+            <View className="items-center py-10">
+              <ActivityIndicator size="small" color={palette.ink} />
+              <Text className="mt-2 font-mono text-xs text-subtext dark:text-subtext-dark">
+                Cargando tareas eliminadas...
+              </Text>
             </View>
-
-            {/* Filtro por usuario */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8 }}>
-              <Pressable
-                onPress={() => {
-                  setSelectedUserId(null);
-                  setTasksPage(1);
-                }}
-                className={`min-h-[34px] items-center justify-center rounded-md border px-3 ${
-                  selectedUserId === null
-                    ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
-                    : 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
-                }`}>
-                <Text
-                  className={`text-xs font-medium ${
-                    selectedUserId === null
-                      ? 'text-primary-text dark:text-primary-text-dark'
-                      : 'text-subtext dark:text-subtext-dark'
-                  }`}>
-                  Todos los usuarios
-                </Text>
-              </Pressable>
-
-              {users.map((u) => {
-                const active = selectedUserId === u.id;
-                return (
-                  <Pressable
-                    key={u.id}
-                    onPress={() => {
-                      setSelectedUserId(active ? null : u.id);
-                      setTasksPage(1);
-                    }}
-                    className={`min-h-[34px] items-center justify-center rounded-md border px-3 ${
-                      active
-                        ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
-                        : 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
-                    }`}>
-                    <Text
-                      className={`text-xs font-medium ${
-                        active
-                          ? 'text-primary-text dark:text-primary-text-dark'
-                          : 'text-ink dark:text-ink-dark'
-                      }`}>
-                      {u.email}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-
-            {/* Activas vs Papelera */}
-            <View className="flex-row gap-2">
-              {[
-                { label: 'Activas', deleted: false },
-                { label: 'En papelera', deleted: true },
-              ].map((scope) => {
-                const active = tasksShowDeleted === scope.deleted;
-                return (
-                  <Pressable
-                    key={scope.label}
-                    onPress={() => {
-                      setTasksShowDeleted(scope.deleted);
-                      setTasksPage(1);
-                    }}
-                    className={`min-h-[36px] flex-1 items-center justify-center rounded-md border ${
-                      active
-                        ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
-                        : 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
-                    }`}>
-                    <Text
-                      className={`text-xs font-medium ${
-                        active
-                          ? 'text-primary-text dark:text-primary-text-dark'
-                          : 'text-subtext dark:text-subtext-dark'
-                      }`}>
-                      {scope.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+          ) : taskItems.length === 0 ? (
+            <View className="items-center rounded-lg border border-dashed border-hairline-strong bg-surface p-8 dark:border-hairline-strong-dark dark:bg-surface-dark">
+              <Ionicons name="trash-outline" size={24} color={palette.mutedText} />
+              <Text className="mt-2 text-sm font-medium text-ink dark:text-ink-dark">
+                No hay tareas en la papelera
+              </Text>
+              <Text className="mt-1 text-center text-xs text-subtext dark:text-subtext-dark">
+                Las tareas que elimines aparecerán aquí para poder restaurarlas.
+              </Text>
             </View>
-
-            {isLoadingTasks && !tasksPaged ? (
-              <View className="items-center py-10">
-                <ActivityIndicator size="small" color={palette.ink} />
-              </View>
-            ) : taskItems.length === 0 ? (
-              <View className="items-center rounded-lg border border-dashed border-hairline-strong p-6 dark:border-hairline-strong-dark">
-                <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
-                  Sin tareas para mostrar.
-                </Text>
-              </View>
-            ) : (
-              <View className="gap-2.5">
-                {taskItems.map((task) => (
+          ) : (
+            <View className="gap-3">
+              {taskItems.map((task) => {
+                const isBusy = Boolean(busyTaskIds[task.id]);
+                const project = task.idProject ? (projectMap.get(task.idProject) ?? null) : null;
+                return (
                   <TaskCard
                     key={task.id}
                     task={task}
-                    project={task.idProject ? (projectsById[task.idProject] ?? null) : null}
-                    creatorEmail={task.creatorEmail}
+                    project={project}
                     readOnly
                     onPress={() => setSelectedTask(task)}
                     footerSlot={
-                      <View className="flex-row items-center justify-between gap-2">
-                        <Text className="font-mono text-[11px] text-subtext dark:text-subtext-dark">
-                          ID #{task.id} {task.isDeleted ? '· En papelera' : ''}
-                        </Text>
+                      <View className="flex-row items-center justify-end gap-2">
                         <Pressable
-                          onPress={() => setTaskToHardDelete(task)}
-                          className="min-h-[38px] flex-row items-center gap-1.5 rounded-md px-3"
-                          style={{
-                            backgroundColor: palette.dangerSoft,
-                            borderWidth: 1,
-                            borderColor: palette.dangerBorder,
-                          }}>
-                          <Ionicons name="trash-bin-outline" size={14} color={palette.danger} />
-                          <Text className="text-xs font-medium text-danger dark:text-danger-dark">
-                            Eliminar permanente
+                          disabled={isBusy}
+                          onPress={() => void handleRestoreTask(task)}
+                          className="min-h-[40px] flex-row items-center gap-1.5 rounded-md border border-hairline bg-elevated px-3 active:opacity-80 dark:border-hairline-dark dark:bg-elevated-dark">
+                          {isBusy ? (
+                            <ActivityIndicator size="small" color={palette.ink} />
+                          ) : (
+                            <Ionicons name="refresh-outline" size={15} color={palette.ink} />
+                          )}
+                          <Text className="text-xs font-medium text-ink dark:text-ink-dark">
+                            Restaurar
                           </Text>
                         </Pressable>
+
+                        {isAdmin ? (
+                          <Pressable
+                            disabled={isBusy}
+                            onPress={() => setTaskToHardDelete(task)}
+                            className="min-h-[40px] flex-row items-center gap-1.5 rounded-md px-3 active:opacity-80"
+                            style={{
+                              backgroundColor: palette.dangerSoft,
+                              borderWidth: 1,
+                              borderColor: palette.dangerBorder,
+                            }}>
+                            <Ionicons name="trash-outline" size={15} color={palette.danger} />
+                            <Text className="text-xs font-medium text-danger dark:text-danger-dark">
+                              Eliminar definitivo
+                            </Text>
+                          </Pressable>
+                        ) : null}
                       </View>
                     }
                   />
-                ))}
-              </View>
-            )}
-
-            {totalTaskPages > 1 ? (
-              <View
-                className="mt-1 flex-row items-center justify-between pt-3"
-                style={{ borderTopWidth: 1, borderTopColor: palette.hairline }}>
-                <Pressable
-                  disabled={tasksPage <= 1 || isLoadingTasks}
-                  onPress={() => setTasksPage((p) => Math.max(1, p - 1))}
-                  className="min-h-[42px] flex-row items-center gap-1 rounded-md border border-hairline bg-surface px-3 dark:border-hairline-dark dark:bg-surface-dark"
-                  style={{ opacity: tasksPage <= 1 ? 0.45 : 1 }}>
-                  <Ionicons name="chevron-back" size={15} color={palette.ink} />
-                  <Text className="text-xs font-medium text-ink dark:text-ink-dark">Anterior</Text>
-                </Pressable>
-
-                <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
-                  Página {tasksPage} de {totalTaskPages}
-                </Text>
-
-                <Pressable
-                  disabled={tasksPage >= totalTaskPages || isLoadingTasks}
-                  onPress={() => setTasksPage((p) => Math.min(totalTaskPages, p + 1))}
-                  className="min-h-[42px] flex-row items-center gap-1 rounded-md border border-hairline bg-surface px-3 dark:border-hairline-dark dark:bg-surface-dark"
-                  style={{ opacity: tasksPage >= totalTaskPages ? 0.45 : 1 }}>
-                  <Text className="text-xs font-medium text-ink dark:text-ink-dark">Siguiente</Text>
-                  <Ionicons name="chevron-forward" size={15} color={palette.ink} />
-                </Pressable>
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-
-        {/* ==================== PESTAÑA 3: PROYECTOS ==================== */}
-        {activeTab === 'projects' ? (
-          <View className="gap-3">
-            <View className="min-h-[44px] flex-row items-center rounded-lg border border-hairline bg-surface px-3 dark:border-hairline-dark dark:bg-surface-dark">
-              <Ionicons name="search-outline" size={17} color={palette.mutedText} />
-              <TextInput
-                value={projectSearch}
-                onChangeText={setProjectSearch}
-                placeholder="Filtrar proyectos por nombre..."
-                placeholderTextColor={palette.mutedText}
-                className="flex-1 px-2 text-sm text-ink dark:text-ink-dark"
-              />
-              {projectSearch.length > 0 ? (
-                <Pressable hitSlop={8} onPress={() => setProjectSearch('')}>
-                  <Ionicons name="close-circle" size={17} color={palette.mutedText} />
-                </Pressable>
-              ) : null}
-            </View>
-
-            <View className="flex-row gap-2">
-              {(
-                [
-                  { key: 'all', label: 'Todos' },
-                  { key: 'active', label: 'Activos' },
-                  { key: 'deleted', label: 'En papelera' },
-                ] as { key: ProjectTrashScope; label: string }[]
-              ).map((item) => {
-                const active = projectScope === item.key;
-                return (
-                  <Pressable
-                    key={item.key}
-                    onPress={() => setProjectScope(item.key)}
-                    className={`min-h-[36px] flex-1 items-center justify-center rounded-md border ${
-                      active
-                        ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
-                        : 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
-                    }`}>
-                    <Text
-                      className={`text-xs font-medium ${
-                        active
-                          ? 'text-primary-text dark:text-primary-text-dark'
-                          : 'text-subtext dark:text-subtext-dark'
-                      }`}>
-                      {item.label}
-                    </Text>
-                  </Pressable>
                 );
               })}
-            </View>
 
-            {isLoadingProjects && projects.length === 0 ? (
-              <View className="items-center py-10">
-                <ActivityIndicator size="small" color={palette.ink} />
-              </View>
-            ) : filteredProjects.length === 0 ? (
-              <View className="items-center rounded-lg border border-dashed border-hairline-strong p-6 dark:border-hairline-strong-dark">
-                <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
-                  Sin proyectos para mostrar.
-                </Text>
-              </View>
-            ) : (
-              <View className="gap-3">
-                {filteredProjects.map((proj) => (
-                  <View key={proj.id} className="gap-2">
-                    <ProjectCard project={proj} />
-                    <View className="flex-row items-center justify-between px-1">
-                      <Text className="font-mono text-[11px] text-subtext dark:text-subtext-dark">
-                        ID #{proj.id} {proj.isDeleted ? '· En papelera' : '· Activo'}
+              {/* Paginación */}
+              {totalPages > 1 ? (
+                <View className="mt-1 flex-row items-center justify-between rounded-md border border-hairline bg-surface px-3 py-2 dark:border-hairline-dark dark:bg-surface-dark">
+                  <Pressable
+                    disabled={tasksPage <= 1}
+                    onPress={() => setTasksPage((p) => Math.max(1, p - 1))}
+                    className="min-h-[40px] items-center justify-center rounded border border-hairline px-3 dark:border-hairline-dark"
+                    style={{ opacity: tasksPage <= 1 ? 0.4 : 1 }}>
+                    <Text className="text-xs font-medium text-ink dark:text-ink-dark">
+                      Anterior
+                    </Text>
+                  </Pressable>
+
+                  <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
+                    Página {tasksPage} / {totalPages}
+                  </Text>
+
+                  <Pressable
+                    disabled={tasksPage >= totalPages}
+                    onPress={() => setTasksPage((p) => Math.min(totalPages, p + 1))}
+                    className="min-h-[40px] items-center justify-center rounded border border-hairline px-3 dark:border-hairline-dark"
+                    style={{ opacity: tasksPage >= totalPages ? 0.4 : 1 }}>
+                    <Text className="text-xs font-medium text-ink dark:text-ink-dark">
+                      Siguiente
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+          )
+        ) : /* Contenido pestaña Proyectos */ isLoadingProjects ? (
+          <View className="items-center py-10">
+            <ActivityIndicator size="small" color={palette.ink} />
+            <Text className="mt-2 font-mono text-xs text-subtext dark:text-subtext-dark">
+              Cargando proyectos eliminados...
+            </Text>
+          </View>
+        ) : filteredDeletedProjects.length === 0 ? (
+          <View className="items-center rounded-lg border border-dashed border-hairline-strong bg-surface p-8 dark:border-hairline-strong-dark dark:bg-surface-dark">
+            <Ionicons name="folder-outline" size={24} color={palette.mutedText} />
+            <Text className="mt-2 text-sm font-medium text-ink dark:text-ink-dark">
+              No hay proyectos en la papelera
+            </Text>
+            <Text className="mt-1 text-center text-xs text-subtext dark:text-subtext-dark">
+              Los proyectos que elimines aparecerán aquí para poder restaurarlos.
+            </Text>
+          </View>
+        ) : (
+          <View className="gap-3">
+            {filteredDeletedProjects.map((project) => {
+              const isBusy = Boolean(busyProjectIds[project.id]);
+              return (
+                <View key={project.id} className="gap-2">
+                  <ProjectCard project={project} isBusy={isBusy} />
+                  <View className="flex-row items-center justify-end gap-2">
+                    <Pressable
+                      disabled={isBusy}
+                      onPress={() => void handleRestoreProject(project)}
+                      className="min-h-[40px] flex-row items-center gap-1.5 rounded-md border border-hairline bg-surface px-3 active:opacity-80 dark:border-hairline-dark dark:bg-surface-dark">
+                      {isBusy ? (
+                        <ActivityIndicator size="small" color={palette.ink} />
+                      ) : (
+                        <Ionicons name="refresh-outline" size={15} color={palette.ink} />
+                      )}
+                      <Text className="text-xs font-medium text-ink dark:text-ink-dark">
+                        Restaurar proyecto
                       </Text>
+                    </Pressable>
+
+                    {isAdmin ? (
                       <Pressable
-                        onPress={() => setProjectToHardDelete(proj)}
-                        className="min-h-[36px] flex-row items-center gap-1.5 rounded-md px-3"
+                        disabled={isBusy}
+                        onPress={() => setProjectToHardDelete(project)}
+                        className="min-h-[40px] flex-row items-center gap-1.5 rounded-md px-3 active:opacity-80"
                         style={{
                           backgroundColor: palette.dangerSoft,
                           borderWidth: 1,
                           borderColor: palette.dangerBorder,
                         }}>
-                        <Ionicons name="trash-bin-outline" size={14} color={palette.danger} />
+                        <Ionicons name="trash-outline" size={15} color={palette.danger} />
                         <Text className="text-xs font-medium text-danger dark:text-danger-dark">
-                          Eliminar permanente
+                          Eliminar definitivo
                         </Text>
                       </Pressable>
-                    </View>
+                    ) : null}
                   </View>
-                ))}
-              </View>
-            )}
+                </View>
+              );
+            })}
           </View>
-        ) : null}
-
-        {/* ==================== PESTAÑA 4: SERVIDOR API ==================== */}
-        {activeTab === 'server' ? (
-          <View className="gap-4 rounded-xl border border-hairline bg-surface p-4 dark:border-hairline-dark dark:bg-surface-dark">
-            <View className="gap-1">
-              <Text className="text-base font-semibold text-ink dark:text-ink-dark">
-                Servidor API dinámico
-              </Text>
-              <Text className="text-xs leading-5 text-subtext dark:text-subtext-dark">
-                Cambiá la IP o URL base del backend en tiempo real sin necesidad de recompilar la
-                aplicación.
-              </Text>
-            </View>
-
-            <View className="gap-2 rounded-lg border border-hairline bg-elevated p-3 dark:border-hairline-dark dark:bg-elevated-dark">
-              <View className="flex-row items-center justify-between gap-2">
-                <Text className="text-xs text-subtext dark:text-subtext-dark">URL activa</Text>
-                <Text className="font-mono text-xs font-medium text-ink dark:text-ink-dark">
-                  {activeBaseUrl}
-                </Text>
-              </View>
-              <View
-                className="flex-row items-center justify-between gap-2 pt-2"
-                style={{ borderTopWidth: 1, borderTopColor: palette.hairline }}>
-                <Text className="text-xs text-subtext dark:text-subtext-dark">Por defecto</Text>
-                <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
-                  {getDefaultApiBaseUrl()}
-                </Text>
-              </View>
-            </View>
-
-            <View className="gap-1.5">
-              <Text className="text-xs font-medium uppercase tracking-wider text-subtext dark:text-subtext-dark">
-                Nueva URL del servidor
-              </Text>
-              <TextInput
-                value={urlInput}
-                onChangeText={setUrlInput}
-                placeholder="http://192.168.1.6:5026"
-                placeholderTextColor={palette.mutedText}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-                className="min-h-[46px] rounded-md border border-hairline bg-elevated px-3.5 font-mono text-sm text-ink dark:border-hairline-dark dark:bg-elevated-dark dark:text-ink-dark"
-              />
-            </View>
-
-            {serverFeedback ? (
-              <View
-                className="rounded-md p-3"
-                style={{
-                  backgroundColor: serverFeedback.ok
-                    ? tokens.accents.green.soft
-                    : palette.dangerSoft,
-                  borderWidth: 1,
-                  borderColor: serverFeedback.ok
-                    ? tokens.accents.green.border
-                    : palette.dangerBorder,
-                }}>
-                <Text
-                  className="text-xs leading-5"
-                  style={{
-                    color: serverFeedback.ok
-                      ? isDark
-                        ? tokens.accents.green.textDark
-                        : tokens.accents.green.textLight
-                      : palette.danger,
-                  }}>
-                  {serverFeedback.message}
-                </Text>
-              </View>
-            ) : null}
-
-            <View className="flex-row flex-wrap items-center gap-2">
-              <Pressable
-                disabled={isTestingServer || isSavingServer}
-                onPress={() => void handleTestServer()}
-                className="min-h-[44px] flex-row items-center justify-center gap-1.5 rounded-md border border-hairline bg-elevated px-3.5 dark:border-hairline-dark dark:bg-elevated-dark">
-                {isTestingServer ? (
-                  <ActivityIndicator size="small" color={palette.ink} />
-                ) : (
-                  <Ionicons name="pulse-outline" size={16} color={palette.ink} />
-                )}
-                <Text className="text-xs font-medium text-ink dark:text-ink-dark">
-                  Probar conexión
-                </Text>
-              </Pressable>
-
-              <Pressable
-                disabled={isTestingServer || isSavingServer}
-                onPress={() => void handleResetServer()}
-                className="min-h-[44px] items-center justify-center rounded-md border border-hairline bg-elevated px-3.5 dark:border-hairline-dark dark:bg-elevated-dark">
-                <Text className="text-xs font-medium text-subtext dark:text-subtext-dark">
-                  Restablecer
-                </Text>
-              </Pressable>
-
-              <Pressable
-                disabled={isTestingServer || isSavingServer}
-                onPress={() => void handleSaveServer()}
-                className="min-h-[44px] flex-1 flex-row items-center justify-center gap-1.5 rounded-md bg-primary-bg px-4 dark:bg-primary-bg-dark">
-                <Ionicons name="save-outline" size={15} color={palette.primaryText} />
-                <Text className="text-xs font-semibold text-primary-text dark:text-primary-text-dark">
-                  Guardar URL
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        ) : null}
+        )}
       </ScrollView>
 
-      {/* Modal de detalle en modo solo lectura para inspección de Admin */}
+      {/* Detalle de tarea en modo solo lectura */}
       <TaskDetailModal
-        visible={selectedTask !== null}
+        visible={Boolean(selectedTask)}
         task={selectedTask}
-        project={selectedTask?.idProject ? (projectsById[selectedTask.idProject] ?? null) : null}
-        creatorEmail={selectedTask?.creatorEmail ?? null}
+        project={selectedTask?.idProject ? (projectMap.get(selectedTask.idProject) ?? null) : null}
         readOnly
         onClose={() => setSelectedTask(null)}
-        onChanged={() => void loadAdminTasks()}
+        onChanged={() => void loadDeletedTasks()}
       />
 
-      {/* Confirmación de bloqueo / desbloqueo de usuario */}
+      {/* Confirmación de borrado definitivo de tarea (solo Admin) */}
       <ConfirmModal
-        visible={userToToggleBlock !== null}
-        title={
-          userToToggleBlock?.isBlocked
-            ? 'Desbloquear acceso de usuario'
-            : 'Bloquear acceso de usuario'
-        }
-        message={
-          userToToggleBlock
-            ? userToToggleBlock.isBlocked
-              ? `"${userToToggleBlock.email}" podrá volver a iniciar sesión y utilizar la aplicación.`
-              : `"${userToToggleBlock.email}" no podrá iniciar sesión y cualquier sesión activa se cerrará automáticamente.`
-            : ''
-        }
-        confirmLabel={userToToggleBlock?.isBlocked ? 'Desbloquear' : 'Bloquear usuario'}
-        variant={userToToggleBlock?.isBlocked ? 'primary' : 'danger'}
-        isLoading={isUpdatingBlock}
-        onCancel={() => setUserToToggleBlock(null)}
-        onConfirm={() => void handleConfirmToggleBlock()}
-      />
-
-      {/* Confirmación de borrado permanente de tarea */}
-      <ConfirmModal
-        visible={taskToHardDelete !== null}
+        visible={Boolean(taskToHardDelete)}
         title="Eliminar tarea permanentemente"
-        message={
-          taskToHardDelete
-            ? `"${taskToHardDelete.title}" se borrará de forma irreversible de la base de datos (incluyendo su archivo adjunto en la nube, si tuviera).`
-            : ''
-        }
-        confirmLabel="Eliminar permanente"
+        message={`¿Seguro que querés eliminar "${taskToHardDelete?.title ?? ''}" de forma definitiva? Esta acción no se puede deshacer.`}
+        confirmLabel="Eliminar definitivo"
         variant="danger"
-        isLoading={isHardDeletingTask}
-        onCancel={() => setTaskToHardDelete(null)}
+        isLoading={isHardDeleting}
         onConfirm={() => void handleConfirmHardDeleteTask()}
+        onCancel={() => setTaskToHardDelete(null)}
       />
 
-      {/* Confirmación de borrado permanente de proyecto */}
+      {/* Confirmación de borrado definitivo de proyecto (solo Admin) */}
       <ConfirmModal
-        visible={projectToHardDelete !== null}
+        visible={Boolean(projectToHardDelete)}
         title="Eliminar proyecto permanentemente"
-        message={
-          projectToHardDelete
-            ? `"${projectToHardDelete.name}" se borrará de forma irreversible. Sus tareas vinculadas quedarán sin proyecto asignado.`
-            : ''
-        }
-        confirmLabel="Eliminar permanente"
+        message={`¿Seguro que querés eliminar "${projectToHardDelete?.name ?? ''}" de forma definitiva? Sus tareas quedarán sin proyecto.`}
+        confirmLabel="Eliminar definitivo"
         variant="danger"
-        isLoading={isHardDeletingProject}
-        onCancel={() => setProjectToHardDelete(null)}
+        isLoading={isHardDeleting}
         onConfirm={() => void handleConfirmHardDeleteProject()}
+        onCancel={() => setProjectToHardDelete(null)}
       />
     </View>
   );

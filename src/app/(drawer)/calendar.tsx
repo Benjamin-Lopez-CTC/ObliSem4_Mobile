@@ -200,12 +200,13 @@ export default function CalendarScreen() {
   };
 
   async function handleCompleteTask(task: TaskReadDto) {
-    if (task.completedAt || busyTaskIds[task.id]) return;
+    if (busyTaskIds[task.id]) return;
 
+    const wasDone = Boolean(task.completedAt);
     setBusyTaskIds((prev) => ({ ...prev, [task.id]: true }));
     try {
       const hasZone = task.zoneLatitude !== null && task.zoneLongitude !== null;
-      if (hasZone) {
+      if (!wasDone && hasZone) {
         toast.showInfo('Obteniendo ubicación GPS...');
         const coords = await getCurrentForegroundLocation();
         await tasksService.complete(task.id, {
@@ -219,14 +220,16 @@ export default function CalendarScreen() {
         await projectsService.reconcileById(task.idProject);
         notifyProjectsChanged();
       }
-      toast.showSuccess('Tarea completada.');
+      toast.showSuccess(wasDone ? 'Tarea marcada como pendiente.' : 'Tarea completada.');
       await loadData(true);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       toast.showError(
         err instanceof ApiError || err instanceof Error
           ? err.message
-          : 'No se pudo completar la tarea.'
+          : wasDone
+            ? 'No se pudo desmarcar la tarea.'
+            : 'No se pudo completar la tarea.'
       );
     } finally {
       setBusyTaskIds((prev) => {

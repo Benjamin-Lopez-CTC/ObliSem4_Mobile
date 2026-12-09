@@ -58,10 +58,12 @@ export function TaskCard({
       <View className="flex-row items-start gap-3">
         {!readOnly && onComplete ? (
           <Pressable
-            disabled={isDone || isBusy}
+            disabled={isBusy}
             onPress={() => onComplete(task)}
             hitSlop={10}
-            accessibilityLabel={isDone ? 'Tarea completada' : 'Completar tarea'}
+            accessibilityLabel={
+              isDone ? 'Marcar tarea como pendiente' : 'Marcar tarea como completada'
+            }
             className={`mt-0.5 h-5 w-5 items-center justify-center rounded border ${
               isDone
                 ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
