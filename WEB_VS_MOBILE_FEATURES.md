@@ -1,0 +1,166 @@
+# Memorias — Feature Comparison: Desktop Web (`ObliSem4Desktop`) vs. Mobile (`ObliSem4Mobile`)
+
+> Last audited: **2026-12-09** against the current codebases of `ObliSem4Desktop` (Blazor Interactive Server + Tailwind CSS v4), `ObliSem4Mobile` (React Native / Expo SDK 58 + NativeWind), and `ObliSem4Api` (.NET 10 + MySQL).
+
+---
+
+## 1. High-Level Parity Matrix
+
+| Module / Capability | Desktop Web (`ObliSem4Desktop`) | Mobile App (`ObliSem4Mobile`) | Status |
+|---|---|---|---|
+| **Authentication (Login / Register / Logout)** | Implemented (`Login.razor`, `Register.razor`) | Implemented (`login.tsx`, `register.tsx`) | Parity *(minor `403` diff — see §3.3)* |
+| **Blocked-User Enforcement (`isBlocked`)** | Blocked by API (`403` login / `401` JWT), generic login error text | Full UI message on `403` + Admin block/unblock controls | **Mobile ahead** |
+| **Dynamic API Server URL Switcher** | Static (`appsettings.json`) | Runtime editor + connection tester (`Login` & `Admin`) | **Platform-specific (Mobile)** |
+| **Theme Sync (`Sistema` / `Claro` / `Oscuro`)** | Implemented (`theme.js` + `PATCH /api/users/theme`) | Implemented (`ThemeContext` + `PATCH /api/users/theme`) | Full parity |
+| **Navigation Shell** | Collapsible left sidebar (`NavMenu.razor`) + narrow-screen blocker | Swipeable top-left Drawer (`AppDrawerContent.tsx`) + dynamic safe-area insets | **Platform-specific** |
+| **Dashboard (`Panel`)** | 4-card row + filters + projects strip + 3-column buckets (`Vencidas` / `Hoy` / `Próximas`) | 2×2 KPI grid + filters + projects strip + segmented tabs (`Vencidas` / `Hoy` / `Próximas`) | Full parity *(adapted layout)* |
+| **Tasks List (`Todas las tareas`)** | Live search, filters, `10/20/50` page size, range summary, `?projectId=` deep-link | Live search, collapsible filters, **`sortBy`/`sortDesc` ordering**, `10/20/50` page size, range summary | **Mobile ahead** *(Web missing `sortBy` — see §3.5)* |
+| **Task Creation & `-T` Subtasks** | Modal with `-T` live preview, project color inheritance, 10 MB upload, `0/500` counter | Bottom sheet with `-T` live preview, project color inheritance, 10 MB upload, `0/100` & `0/500` counters, **48h email notice**, **Leaflet GPS zone picker** | **Mobile ahead + Platform-specific** |
+| **Task Completion & Uncompletion** | Toggle complete/pending; blocks completing zoned tasks on web (*"Solo app móvil"*) | Toggle complete/pending; **foreground GPS check-in** on zoned tasks (`403` handling) | **Platform-specific** |
+| **Attachments Preview (`AttachmentPreview`)** | Image lightbox, HTML5 `<audio>`, inline PDF `<iframe>`, archive SVG, download | Image lightbox, `expo-audio` inline player, `expo-web-browser` PDF opener, 3-band archive badge | Full parity *(native vs web viewers)* |
+| **Calendar View (`Calendario`)** | 2-column side-by-side month grid + day panel, month task count badge, autofills due date | Vertical month grid + day list, pull-to-refresh, autofills due date | Full parity *(adapted layout)* |
+| **Projects List & Detail** | **Manual** status selection/cycling, search, sort, color picker, progress bar | **Automatic** status lifecycle (`Pendiente` → `En progreso` → `Completado`), **`Vencido` badge**, **`Archivar` button** | **Divergent behavior** *(see §3.4)* |
+| **User History (`Historial`)** | **Not built yet** *(approved design spec in §3.2 & `HistoryOption2_TwoPaneVertical.html`)* | Implemented (`history.tsx`): personal summary, streaks, filters, collapsible dates, single left-axis timeline | **Mobile only so far** *(see §3.2)* |
+| **Trash (`Papelera`)** | `Tareas` / `Proyectos` tabs, individual & **`Restaurar todas/todos`** restore, `10/20/50` page size, `?tab=projects` | `Tareas` / `Proyectos` tabs, individual & **`Restaurar todas/todos`** restore, `10/20/50` page size, **search bar**, **read-only task detail**, **Admin permanent delete** | **Mobile ahead** *(see §3.6)* |
+| **Admin Panel (`Administración`)** | Floating shield button on Dashboard links to `/admin`, **page not built yet (`404`)** | Full 5-tab panel: **Estadísticas**, **Usuarios** (block/unblock), **Tareas** (hard-delete), **Proyectos** (hard-delete), **Servidor** | **Mobile only so far** *(see §3.1)* |
+| **Notifications** | In-app toasts (`ToastService`) + backend 48h high-priority email | In-app toasts + `expo-notifications` local reminders *(Firebase + Notifee planned)* | **Platform-specific** |
+
+---
+
+## 2. Intentional Platform-Specific Differences (By Design)
+
+These differences follow `AGENTS.md` and each platform's hardware/form-factor constraints:
+
+### 2.1 Viewport & Navigation
+- **Desktop Web (`ObliSem4Desktop`):**
+  - Desktop-only: below the `md` breakpoint (`< 768px`), `MainLayout.razor` hides the app and renders a Spanish notice (*"Disponible solo en escritorio"*).
+  - Persistent collapsible left sidebar (`NavMenu.razor`) with main routes, live project list, and bottom-left **Usuario** popover (email, role, theme selector, logout).
+  - Manual **Actualizar** buttons on `Home.razor` and `Calendar.razor`.
+- **Mobile (`ObliSem4Mobile`):**
+  - Top-left swipeable Drawer (`AppDrawerContent.tsx`) matching the web sidebar's sections, live projects list (refreshed on drawer open and mutations), and bottom **Usuario** menu.
+  - Native **pull-to-refresh** (`RefreshControl`) on every scrollable screen.
+  - Dynamic **safe-area insets** (`SafeAreaProvider` + `useSafeAreaInsets` + `navigationBarTranslucent` on modals) so bottom action bars, FABs, and toasts automatically clear both Android 3-button navigation and gesture navigation.
+
+### 2.2 Geographic Zones & GPS Check-In
+- **Mobile (`ObliSem4Mobile`):**
+  - `CreateTaskModal.tsx` embeds `ZoneMapPicker.tsx` (`react-native-webview` + Leaflet + OpenStreetMap, zero API key required): centers on foreground GPS (`expo-location`), supports tap pin-drop, `100m` / `250m` / `500m` / `1000m` radius presets with live circle fitting, and reverse geocoding (`zoneAddress`).
+  - Completing a zoned task fetches foreground GPS coordinates and sends `{ zoneLatitude, zoneLongitude }` to `PATCH /api/tasks/{id}/complete`, displaying the API's Spanish `403` error if the user is outside the radius.
+- **Desktop Web (`ObliSem4Desktop`):**
+  - `CreateTaskModal.razor` omits the map picker and displays a note explaining that geographic zones are mobile-only.
+  - `TaskCard.razor` and `TaskDetailModal.razor` display the task's zone address and radius as read-only metadata; attempting to complete a pending zoned task shows an info toast (*"Esta tarea tiene zona geográfica y debe completarse desde la app móvil"*).
+  - *Note:* Once completed, **uncompleting** (`Marcar como pendiente`) works on **both** Web and Mobile because the API skips the GPS check when clearing `CompletedAt`.
+
+### 2.3 Session Storage & Runtime Server Configuration
+- **Mobile (`ObliSem4Mobile`):**
+  - Persists JWT, expiration, user profile, and custom API URL in encrypted device storage (`expo-secure-store`), surviving app restarts.
+  - Includes a runtime **Servidor API** URL editor + connectivity tester (`/swagger/index.html` ping with 5s timeout) on both the **Login** screen (top-right server icon) and the **Admin** panel (`Servidor` tab) so LAN IPs or Android Emulator `http://10.0.2.2:5026` can be switched without rebuilding.
+- **Desktop Web (`ObliSem4Desktop`):**
+  - Holds JWT and `UserReadDto` in scoped in-memory `SesionService` for the active Blazor Server circuit (refreshing the browser tab requires logging in again) and reads `ApiSettings:BaseUrl` from `appsettings.json`.
+
+### 2.4 Local Device Notifications
+- **Mobile (`ObliSem4Mobile`):**
+  - Schedules local device reminders via `expo-notifications` (`scheduleTaskReminder`) when creating tasks with a future `dueDate`, and cancels all scheduled local notifications on logout or `401` (`cancelAllScheduledNotifications`).
+  - *(Planned final mobile step: Firebase + Notifee for remote push and full-screen high-priority alerts.)*
+- **Desktop Web (`ObliSem4Desktop`):**
+  - Uses in-app toast notifications (`ToastService`) while open, relying on the API's `DueTaskReminderService` background worker for 48h high-priority email reminders.
+
+### 2.5 Attachment Viewers
+- **Desktop Web (`AttachmentPreview.razor`):** Inline HTML5 `<audio controls>`, inline `<iframe src="...#toolbar=0">` PDF preview + open button, full-viewport dark image lightbox, monochrome stacked archive SVG, generic download chip.
+- **Mobile (`AttachmentPreview.tsx`):** Inline native audio player via `expo-audio` (`useAudioPlayer` + progress bar + play/pause), full-screen dark image lightbox `Modal`, external PDF/file viewer via `expo-web-browser`, 3-color stacked archive icon using semantic accent tokens.
+
+---
+
+## 3. Feature Divergences & Implementation Gaps Between Clients
+
+These are concrete functional differences where Mobile currently implements features or rules that Desktop Web does not yet have:
+
+### 3.1 Admin Panel (`/admin` vs. `src/app/(drawer)/admin.tsx`)
+- **Mobile (`ObliSem4Mobile`):** Complete Admin suite accessed from the Dashboard's lower-right floating shield button (with non-admin route redirect guard) featuring **5 tabs**:
+  1. **Estadísticas (`AdminStatsPanel.tsx`):**
+     - Fetches `GET /api/users`, `GET /api/projects/admin`, and all pages of `GET /api/tasks/admin` (`isDeleted: false` and `isDeleted: true`, `pageSize: 100`) with zero extra backend endpoints.
+     - **2×2 global KPI grid:** Total Users (`activos · bloqueados · admins`), Total Tasks (`activas · papelera`), Global Completion Rate (`%`), and On-Time `%` (matching `TasksService.GetDashboardAsync`: `completedAt <= dueDate` over completed tasks with `dueDate != null`).
+     - **Task breakdown bars:** By status (`Completadas`, `Pendientes`, `Vencidas`, `En papelera`), by priority (`Alta` vs `Baja` + overdue `Alta` alert badge), and feature adoption (`Con zona GPS`, `Con adjunto`, `Con subtareas` + subtask completion `%`, `Asignadas a proyecto`).
+     - **Project breakdown:** Active vs. trash counts, average active progress `%`, `Fuera de plazo` count (`endDate < today` while neither completed nor archived), and horizontal bars per status (`Pendiente`, `En progreso`, `Completado`, `Archivado`).
+     - **User Activity Leaderboard:** Spotlight cards (*Más activo* & *Mejor cumplimiento*) + per-user task stats (`total`, `hechas`, `pendientes`, `vencidas`, `%` bar); tapping a user jumps to their tasks in the **Tareas** tab.
+     - **Recent activity & system extras:** Created tasks/projects in the last **7 days** and **30 days**, user theme distribution (`Sistema` / `Claro` / `Oscuro`), and high-priority email reminders sent (`dueEmailSent == true`).
+  2. **Usuarios:** Search by email/ID, role & `Bloqueado` badges, **Bloquear / Desbloquear** account button (`PATCH /api/users/{id}/block` with self-block protection and `ConfirmModal`), and **Ver tareas** shortcut.
+  3. **Tareas:** Global task browser (`GET /api/tasks/admin`) with live search, horizontal user filter (`userId`), `Activas` / `En papelera` toggle, `creatorEmail` badge, read-only detail modal, pagination, and **`Eliminar permanente`** (`DELETE /api/tasks/{id}/hard`).
+  4. **Proyectos:** Global project browser (`GET /api/projects/admin`) with name search, `Todos` / `Activos` / `En papelera` scope filter, and **`Eliminar permanente`** (`DELETE /api/projects/{id}/hard`).
+  5. **Servidor:** Live API base URL editor, connection tester, and reset *(mobile-specific)*.
+- **Desktop Web (`ObliSem4Desktop`):**
+  - `Home.razor` renders the floating Admin shield button (`<a href="/admin">`) when `Role == "Admin"`, **but `Admin.razor` has not been created yet** (navigating to `/admin` renders `NotFound.razor`).
+  - `UserReadDto.cs` and `UserApiService.cs` on Desktop do not yet include `IsBlocked` or `PATCH /api/users/{id}/block`.
+
+### 3.2 User History View (`/history` vs. `src/app/(drawer)/history.tsx`) — *Web Design & Behavior Spec*
+- **Mobile (`ObliSem4Mobile`):** Implemented in `src/app/(drawer)/history.tsx` and linked in `AppDrawerContent.tsx` (`Historial`, right below `Proyectos`).
+- **Desktop Web (`ObliSem4Desktop` — Pending Implementation):**
+  - **Approved Visual Reference:** See `design/reference/HistoryOption2_TwoPaneVertical.html` (**Mode A: `1 Eje Vertical` — 2-Pane Sticky Summary + Single Left-Leaning Vertical Axis**). The single left-aligned vertical spine was chosen over horizontal columns and center-alternating branches for natural mouse-wheel scrolling and clean alignment with Mobile.
+  - **Route & Sidebar Placement:** `@page "/history"`, added to `NavMenu.razor` right below `Proyectos` and above `Papelera` (with a clock/history SVG icon).
+  - **Data Sources (100% existing endpoints, no API changes):**
+    - Active tasks across all pages: `GET /api/tasks?isDeleted=false&pageSize=100&page=1..totalPagina`
+    - Active projects: `GET /api/projects?isDeleted=false`
+  - **Desktop 2-Pane Grid (`grid-template-columns: 310px minmax(0, 1fr)` on `lg+`):**
+    1. **Left Sticky Rail (`position: sticky; top: 24px`):**
+       - **Resumen personal card:** 2×2 mini-stat grid (`Completadas`, `A tiempo %`, `Racha activa` in consecutive days ending today/yesterday + `Mejor: Xd`, and `Check-in GPS` count of completed zoned tasks) + global completion rate progress bar (`completadas / activas`).
+       - **Filtrar eventos card:** Search input (filters by title, description, project name, tag) + vertical filter buttons with live event counts:
+         - `Toda la actividad` (`all`)
+         - `Tareas completadas` (`done` — includes regular completions and GPS check-ins)
+         - `Check-ins en zona GPS` (`gps` — completed tasks with `zoneLatitude != null && zoneLongitude != null`)
+         - `Tareas creadas` (`created`)
+         - `Hitos de proyectos` (`project`)
+    2. **Right Chronological Stream (Single Left Vertical Axis):**
+       - **Bulk Collapse/Expand Action:** Top-right **`Contraer fechas` / `Expandir fechas`** button whenever more than one date group is visible, matching Mobile's behavior so busy days don't require excessive scrolling.
+       - **Left Spine & Collapsible Date Nodes:** Continuous `2px` vertical spine (`--border-strong`) on the left with `12px` circular nodes (`--acc-green` for `Hoy`, `--text-ink` for earlier dates). Each date pill (`Hoy · Miércoles 9 de diciembre · 3`, `Ayer · ...`) is clickable with a chevron icon to collapse/expand that day's event cards while keeping the count badge visible.
+       - **Synthesized Event Types (sorted descending by timestamp):**
+         - `Completada` (green pill, at `task.CompletedAt`): shows `A tiempo` / `Completada tras vencer`, `X/Y subtareas`, and project accent chip. Clicking opens `TaskDetailModal`.
+         - `Check-in GPS` (orange pill, at `task.CompletedAt` when task has zone): shows `zoneAddress` and `Radio Xm verificado`. Clicking opens `TaskDetailModal`.
+         - `Tarea creada` (blue pill, at `task.CreatedAt`): shows priority (`Alta`/`Baja`), subtask count, zone/attachment indicators, and project accent chip. Clicking opens `TaskDetailModal`.
+         - `Proyecto · {Status}` / `Proyecto completado` (purple pill, at `project.CreatedAt`): shows `completeTasks/tasksCount (progressPercent%)` and formatted date range. Clicking navigates to `/projects/{id}`.
+
+### 3.3 Blocked-User Login Feedback (`POST /api/users/login` → `403`)
+- **Mobile (`login.tsx`):** Displays the exact Spanish message returned by the API on `403 Forbidden` (*"Tu cuenta ha sido bloqueada por un administrador."*).
+- **Desktop Web (`Login.razor`):** Only checks `HttpStatusCode.Unauthorized` (`401` → *"Credenciales inválidas."*) and falls back to generic *"Error al iniciar sesión."* on `403` instead of surfacing the API's blocked-account message.
+
+### 3.4 Project Status Lifecycle & Overdue Project Indicator
+- **Mobile (`ObliSem4Mobile`):**
+  - **Automatic status progression (`projectsService.ts`):** Projects cannot have their status freely switched by hand. They start as `Pendiente` (or `En progreso` if `startDate <= today`), move automatically to `En progreso` when `today >= startDate` or the first task is completed, and move to `Completado` when all tasks are completed (reverting to `En progreso` if pending tasks remain). Synced automatically via `PATCH /api/projects/{id}/status`.
+  - **Overdue project warning (`isProjectOverdue`):** If `endDate` passes without all tasks completed (and not archived), projects do **not** autocomplete; instead `ProjectCard.tsx` and `projects/[id].tsx` display a red **`Vencido` / `Plazo vencido`** badge and highlight the date range in danger red.
+  - **Manual Archive only:** An explicit **`Archivar` / `Desarchivar`** button sits next to the Trash button on `ProjectCard.tsx` (`projects/index.tsx`) and `projects/[id].tsx`.
+  - **Creation entry point:** Projects can only be created from `projects/index.tsx` (removed from Dashboard).
+- **Desktop Web (`ObliSem4Desktop`):**
+  - Still uses **manual status controls**: `CreateProjectModal.razor` shows a manual `Pendiente` / `En progreso` picker; `Projects.razor` allows clicking the status badge on `ProjectCard.razor` (`AllowStatusCycle="true"`) to cycle through all 4 statuses; `ProjectDetail.razor` renders a 4-option `<select>` dropdown (`Pendiente`, `En progreso`, `Completado`, `Archivado`).
+  - Does not yet compute automatic status transitions or show a `Vencido` badge on past-due uncompleted projects.
+
+### 3.5 Tasks Screen Ordering (`sortBy` & `sortDesc`)
+- **Mobile (`tasks.tsx`):** Exposes an **Ordenamiento** bar connected to the API's `sortBy` (`createdAt`, `dueDate`, `priority`, `name`, `completedAt`) and `sortDesc` (`Asc` / `Desc`), plus `10/20/50` page-size selector and `"Mostrando X–Y de Z"`.
+- **Desktop Web (`Tasks.razor`):** Has `10/20/50` page-size selector, `"Mostrando X–Y de Z"`, and `?projectId=` URL query deep-linking, **but does not yet expose `sortBy` / `sortDesc` controls** (`TaskFilterDto.cs` and `TaskApiService.cs` on Desktop don't pass `sortBy`/`sortDesc` yet).
+
+### 3.6 Trash Screen (`Trash.razor` vs. `trash.tsx`)
+- Both Web and Mobile now support `Tareas` / `Proyectos` tabs, individual restore, **`Restaurar todas` / `Restaurar todos`** bulk restore with `ConfirmModal`, and `10 / 20 / 50` page-size selection with `"Mostrando X–Y de Z"`.
+- **Mobile (`trash.tsx`) additionally has:**
+  - Unified **search bar** (debounced API `search` for trashed tasks + local name/description filter for trashed projects).
+  - Tapping a trashed task opens **`TaskDetailModal` in read-only mode** to inspect subtasks/attachments before restoring.
+  - Admin-only **`Eliminar definitivo` (hard-delete)** buttons (with `ConfirmModal`) directly inside Trash for both tasks and projects.
+- **Desktop Web (`Trash.razor`) additionally has:** `?tab=projects` URL query deep-link support.
+
+### 3.7 Minor Form & Housekeeping Differences
+- **High-priority 48h email notice:** Mobile `CreateTaskModal.tsx` displays an orange notice under the priority selector when `Alta` is chosen, reminding the user that an email will be sent 48h before `dueDate` to their login email. Web `CreateTaskModal.razor` does not show this notice.
+- **Title/Name character counter (`0 / 100`):** Mobile shows live counters on both Title/Name (`0 / 100`) and Description (`0 / 500`); Web currently shows the counter on Description (`0 / 500`) only.
+- **Starter template leftovers on Web:** `ObliSem4Desktop` still has unused template files (`Counter.razor`, `Weather.razor`, and `wwwroot/lib/bootstrap/`—not referenced by `App.razor`, which uses Tailwind CSS v4).
+
+---
+
+## 4. Remaining Roadmap
+
+1. **Mobile Polish & Audit Pass:**
+   - Smooth closing animations on bottom-sheet modals and expand/collapse sections.
+   - `npm run lint` + `npx expo-doctor` cleanup and local reminder lifecycle sync on complete/trash/restore.
+2. **Mobile APK Prep + Firebase & Notifee *(Dead Last — Single Dev/Preview Build)*:**
+   - `app.json`: Memorias icon/adaptiveIcon/splash (`memoriasLogo512.png`), `expo-location` plugin, `usesCleartextTraffic: true` via `expo-build-properties` for LAN HTTP on Android 9+, and removing unused `RECORD_AUDIO` permission.
+   - Firebase Cloud Messaging + Notifee full-screen high-priority notifications.
+3. **Desktop Web Parity Catch-Up (`ObliSem4Desktop`):**
+   - Implement `History.razor` (`/history`) following §3.2 and `design/reference/HistoryOption2_TwoPaneVertical.html` (`1 Eje Vertical`).
+   - Implement `Admin.razor` (`/admin`) following §3.1 (`Estadísticas`, `Usuarios` block/unblock, `Tareas` & `Proyectos` permanent delete).
+   - Surface the API's `403` blocked-user message in `Login.razor`.
+   - Add `sortBy` / `sortDesc` controls to `Tasks.razor` (and `TaskApiService.cs`).
+   - Port the automatic project status lifecycle + `Vencido` badge + `Archivar` button to `ObliSem4Desktop`, plus optional Trash search/detail/Admin hard-delete.

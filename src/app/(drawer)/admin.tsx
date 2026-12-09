@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { ProjectCard } from '@/components/ProjectCard';
 import { TaskCard } from '@/components/TaskCard';
+import { AdminStatsPanel } from '@/components/AdminStatsPanel';
 import { TaskDetailModal } from '@/components/TaskDetailModal';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
@@ -32,7 +33,7 @@ import type { PagedResult, ProjectReadDTO, TaskAdminReadDto, UserReadDto } from 
 import { ApiError } from '@/utils/errors';
 import { formatDateTime } from '@/utils/format';
 
-type AdminTab = 'users' | 'tasks' | 'projects' | 'server';
+type AdminTab = 'stats' | 'users' | 'tasks' | 'projects' | 'server';
 type ProjectTrashScope = 'all' | 'active' | 'deleted';
 
 const PAGE_SIZE = 10;
@@ -91,6 +92,7 @@ export default function AdminScreen() {
     null
   );
 
+  const [statsRefreshKey, setStatsRefreshKey] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -190,7 +192,8 @@ export default function AdminScreen() {
   const handleRefresh = async () => {
     setIsRefreshing(true);
     try {
-      if (activeTab === 'users') await loadUsers();
+      if (activeTab === 'stats') setStatsRefreshKey((k) => k + 1);
+      else if (activeTab === 'users') await loadUsers();
       else if (activeTab === 'tasks') await Promise.all([loadUsers(), loadAdminTasks()]);
       else if (activeTab === 'projects') await loadAdminProjects();
     } finally {
@@ -379,38 +382,44 @@ export default function AdminScreen() {
           </Pressable>
         </View>
 
-        {/* Pestañas segmentadas */}
-        <View className="flex-row rounded-lg border border-hairline bg-elevated p-1 dark:border-hairline-dark dark:bg-elevated-dark">
-          {(
-            [
-              { key: 'users', label: 'Usuarios' },
-              { key: 'tasks', label: 'Tareas' },
-              { key: 'projects', label: 'Proyectos' },
-              { key: 'server', label: 'Servidor' },
-            ] as { key: AdminTab; label: string }[]
-          ).map((tab) => {
-            const active = activeTab === tab.key;
-            return (
-              <Pressable
-                key={tab.key}
-                onPress={() => {
-                  setErrorMessage(null);
-                  setActiveTab(tab.key);
-                }}
-                className={`min-h-[40px] flex-1 items-center justify-center rounded-md border ${
-                  active
-                    ? 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
-                    : 'border-transparent'
-                }`}>
-                <Text
-                  className={`text-xs font-medium ${
-                    active ? 'text-ink dark:text-ink-dark' : 'text-subtext dark:text-subtext-dark'
+                {/* Pestañas segmentadas */}
+        <View className="rounded-lg border border-hairline bg-elevated p-1 dark:border-hairline-dark dark:bg-elevated-dark">
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 4 }}>
+            {(
+              [
+                { key: 'stats', label: 'Estadísticas' },
+                { key: 'users', label: 'Usuarios' },
+                { key: 'tasks', label: 'Tareas' },
+                { key: 'projects', label: 'Proyectos' },
+                { key: 'server', label: 'Servidor' },
+              ] as { key: AdminTab; label: string }[]
+            ).map((tab) => {
+              const active = activeTab === tab.key;
+              return (
+                <Pressable
+                  key={tab.key}
+                  onPress={() => {
+                    setErrorMessage(null);
+                    setActiveTab(tab.key);
+                  }}
+                  className={`min-h-[40px] items-center justify-center rounded-md border px-3.5 ${
+                    active
+                      ? 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
+                      : 'border-transparent'
                   }`}>
-                  {tab.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+                  <Text
+                    className={`text-xs font-medium ${
+                      active ? 'text-ink dark:text-ink-dark' : 'text-subtext dark:text-subtext-dark'
+                    }`}>
+                    {tab.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
 
         {errorMessage ? (
@@ -422,6 +431,18 @@ export default function AdminScreen() {
               </Text>
             </Pressable>
           </View>
+        ) : null}
+
+        {/* ==================== PESTAÑA 0: ESTADÍSTICAS ==================== */}
+        {activeTab === 'stats' ? (
+          <AdminStatsPanel
+            refreshKey={statsRefreshKey}
+            onSelectUserTasks={(uid) => {
+              setSelectedUserId(uid);
+              setTasksPage(1);
+              setActiveTab('tasks');
+            }}
+          />
         ) : null}
 
         {/* ==================== PESTAÑA 1: USUARIOS ==================== */}

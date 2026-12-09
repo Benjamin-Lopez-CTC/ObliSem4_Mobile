@@ -35,7 +35,7 @@ import { ApiError } from '@/utils/errors';
 import { formatDateOnly, toDateOnlyString } from '@/utils/format';
 
 const ALLOWED_ACCENTS: AccentColor[] = ['red', 'orange', 'yellow', 'green', 'blue', 'purple'];
-const PAGE_SIZE = 10;
+const PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
 const SORT_OPTIONS: { key: TaskSortBy; label: string }[] = [
   { key: 'name', label: 'Título' },
   { key: 'priority', label: 'Prioridad' },
@@ -77,6 +77,7 @@ export default function TasksScreen() {
   const [sortDesc, setSortDesc] = useState(true);
 
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(10);
   const [busyTaskIds, setBusyTaskIds] = useState<Record<number, boolean>>({});
 
   // Modales
@@ -150,7 +151,7 @@ export default function TasksScreen() {
           sortDesc,
           isDeleted: false,
           page,
-          pageSize: PAGE_SIZE,
+          pageSize,
         });
         setPaged(result);
       } catch (err) {
@@ -176,6 +177,7 @@ export default function TasksScreen() {
       sortBy,
       sortDesc,
       page,
+      pageSize,
     ]
   );
 
@@ -295,6 +297,10 @@ export default function TasksScreen() {
   const items = paged?.items ?? [];
   const totalPages = Math.max(1, paged?.totalPagina ?? 1);
   const totalCount = paged?.total ?? 0;
+  const currentPageNum = paged?.page ?? page;
+  const currentPageSize = paged?.pageSize ?? pageSize;
+  const startItem = totalCount === 0 ? 0 : (currentPageNum - 1) * currentPageSize + 1;
+  const endItem = Math.min(currentPageNum * currentPageSize, totalCount);
 
   return (
     <View className="flex-1 bg-canvas dark:bg-canvas-dark">
@@ -737,32 +743,72 @@ export default function TasksScreen() {
           </View>
         )}
 
-        {/* Paginación */}
-        {totalPages > 1 ? (
+        {/* Resumen de rango, tamaño de página y paginación */}
+        {totalCount > 0 ? (
           <View
-            className="mt-2 flex-row items-center justify-between pt-3"
+            className="mt-2 gap-3 pt-3"
             style={{ borderTopWidth: 1, borderTopColor: palette.hairline }}>
-            <Pressable
-              disabled={page <= 1 || isLoading}
-              onPress={() => setPage((p) => Math.max(1, p - 1))}
-              className="min-h-[44px] flex-row items-center gap-1 rounded-md border border-hairline bg-surface px-3.5 dark:border-hairline-dark dark:bg-surface-dark"
-              style={{ opacity: page <= 1 ? 0.45 : 1 }}>
-              <Ionicons name="chevron-back" size={16} color={palette.ink} />
-              <Text className="text-xs font-medium text-ink dark:text-ink-dark">Anterior</Text>
-            </Pressable>
+            <View className="flex-row flex-wrap items-center justify-between gap-2">
+              <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
+                Mostrando {startItem}–{endItem} de {totalCount}
+              </Text>
 
-            <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
-              Página {page} de {totalPages}
-            </Text>
+              <View className="flex-row items-center gap-1 rounded-md border border-hairline bg-surface p-0.5 dark:border-hairline-dark dark:bg-surface-dark">
+                {PAGE_SIZE_OPTIONS.map((opt) => {
+                  const active = pageSize === opt;
+                  return (
+                    <Pressable
+                      key={opt}
+                      onPress={() => {
+                        if (pageSize !== opt) {
+                          setPageSize(opt);
+                          setPage(1);
+                        }
+                      }}
+                      className={`min-h-[30px] items-center justify-center rounded px-2.5 ${
+                        active ? 'bg-primary-bg dark:bg-primary-bg-dark' : ''
+                      }`}>
+                      <Text
+                        className={`font-mono text-[11px] ${
+                          active
+                            ? 'font-semibold text-primary-text dark:text-primary-text-dark'
+                            : 'text-subtext dark:text-subtext-dark'
+                        }`}>
+                        {opt}/pág
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
 
-            <Pressable
-              disabled={page >= totalPages || isLoading}
-              onPress={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="min-h-[44px] flex-row items-center gap-1 rounded-md border border-hairline bg-surface px-3.5 dark:border-hairline-dark dark:bg-surface-dark"
-              style={{ opacity: page >= totalPages ? 0.45 : 1 }}>
-              <Text className="text-xs font-medium text-ink dark:text-ink-dark">Siguiente</Text>
-              <Ionicons name="chevron-forward" size={16} color={palette.ink} />
-            </Pressable>
+            {totalPages > 1 ? (
+              <View className="flex-row items-center justify-between">
+                <Pressable
+                  disabled={page <= 1 || isLoading}
+                  onPress={() => setPage((p) => Math.max(1, p - 1))}
+                  className="min-h-[44px] flex-row items-center gap-1 rounded-md border border-hairline bg-surface px-3.5 dark:border-hairline-dark dark:bg-surface-dark"
+                  style={{ opacity: page <= 1 ? 0.45 : 1 }}>
+                  <Ionicons name="chevron-back" size={16} color={palette.ink} />
+                  <Text className="text-xs font-medium text-ink dark:text-ink-dark">Anterior</Text>
+                </Pressable>
+
+                <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
+                  Página {page} de {totalPages}
+                </Text>
+
+                <Pressable
+                  disabled={page >= totalPages || isLoading}
+                  onPress={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="min-h-[44px] flex-row items-center gap-1 rounded-md border border-hairline bg-surface px-3.5 dark:border-hairline-dark dark:bg-surface-dark"
+                  style={{ opacity: page >= totalPages ? 0.45 : 1 }}>
+                  <Text className="text-xs font-medium text-ink dark:text-ink-dark">
+                    Siguiente
+                  </Text>
+                  <Ionicons name="chevron-forward" size={16} color={palette.ink} />
+                </Pressable>
+              </View>
+            ) : null}
           </View>
         ) : null}
       </ScrollView>

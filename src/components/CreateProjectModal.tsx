@@ -213,31 +213,42 @@ export function CreateProjectModal({ visible, onClose, onCreated }: CreateProjec
                 </View>
               ) : null}
 
-              {/* Nombre */}
+              {/* Nombre con contador */}
               <View className="gap-1.5">
-                <Text className="text-xs font-medium uppercase tracking-wider text-subtext dark:text-subtext-dark">
-                  Nombre *
-                </Text>
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-xs font-medium uppercase tracking-wider text-subtext dark:text-subtext-dark">
+                    Nombre *
+                  </Text>
+                  <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
+                    {name.length} / 100
+                  </Text>
+                </View>
                 <TextInput
                   value={name}
                   onChangeText={setName}
                   placeholder="Ej. Obligatorio Semestre 4"
                   placeholderTextColor={palette.mutedText}
-                  maxLength={150}
+                  maxLength={100}
                   className="min-h-[46px] rounded-md border border-hairline bg-elevated px-3.5 text-base text-ink dark:border-hairline-dark dark:bg-elevated-dark dark:text-ink-dark"
                 />
               </View>
 
-              {/* Descripción */}
+              {/* Descripción con contador */}
               <View className="gap-1.5">
-                <Text className="text-xs font-medium uppercase tracking-wider text-subtext dark:text-subtext-dark">
-                  Descripción
-                </Text>
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-xs font-medium uppercase tracking-wider text-subtext dark:text-subtext-dark">
+                    Descripción
+                  </Text>
+                  <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
+                    {description.length} / 500
+                  </Text>
+                </View>
                 <TextInput
                   value={description}
                   onChangeText={setDescription}
                   placeholder="Objetivo o notas generales (opcional)"
                   placeholderTextColor={palette.mutedText}
+                  maxLength={500}
                   multiline
                   numberOfLines={3}
                   textAlignVertical="top"

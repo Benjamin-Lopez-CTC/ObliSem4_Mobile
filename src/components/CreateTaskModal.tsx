@@ -312,9 +312,14 @@ export function CreateTaskModal({
               </View>
             )}
 
-            {/* Título */}
+            {/* Título con contador */}
             <View className="gap-1.5">
-              <Text className="text-sm font-medium text-ink dark:text-ink-dark">Título *</Text>
+              <View className="flex-row items-center justify-between">
+                <Text className="text-sm font-medium text-ink dark:text-ink-dark">Título *</Text>
+                <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
+                  {title.length} / 100
+                </Text>
+              </View>
               <TextInput
                 value={title}
                 onChangeText={setTitle}

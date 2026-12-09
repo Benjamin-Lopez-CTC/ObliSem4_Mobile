@@ -24,7 +24,7 @@ import { ApiError } from '@/utils/errors';
 
 type TrashTab = 'tasks' | 'projects';
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
 
 export default function TrashScreen() {
   const { user, isAuthenticated, notifyProjectsChanged } = useAuth();
@@ -43,6 +43,7 @@ export default function TrashScreen() {
   // Tareas en papelera (paginadas)
   const [tasksPaged, setTasksPaged] = useState<PagedResult<TaskReadDto> | null>(null);
   const [tasksPage, setTasksPage] = useState(1);
+  const [tasksPageSize, setTasksPageSize] = useState<number>(10);
   const [isLoadingTasks, setIsLoadingTasks] = useState(true);
 
   // Proyectos en papelera + proyectos activos para mostrar el chip de proyecto en tareas
@@ -59,6 +60,8 @@ export default function TrashScreen() {
   const [taskToHardDelete, setTaskToHardDelete] = useState<TaskReadDto | null>(null);
   const [projectToHardDelete, setProjectToHardDelete] = useState<ProjectReadDTO | null>(null);
   const [isHardDeleting, setIsHardDeleting] = useState(false);
+  const [confirmRestoreAllOpen, setConfirmRestoreAllOpen] = useState(false);
+  const [isRestoringAll, setIsRestoringAll] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -80,7 +83,7 @@ export default function TrashScreen() {
         isDeleted: true,
         search: debouncedSearch || undefined,
         page: tasksPage,
-        pageSize: PAGE_SIZE,
+        pageSize: tasksPageSize,
       });
       setTasksPaged(res);
     } catch (err) {
@@ -91,7 +94,7 @@ export default function TrashScreen() {
     } finally {
       setIsLoadingTasks(false);
     }
-  }, [isAuthenticated, debouncedSearch, tasksPage]);
+  }, [isAuthenticated, debouncedSearch, tasksPage, tasksPageSize]);
 
   const loadProjects = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -228,10 +231,66 @@ export default function TrashScreen() {
     }
   }
 
+  async function handleConfirmRestoreAll() {
+    if (isRestoringAll) return;
+    setIsRestoringAll(true);
+    try {
+      if (activeTab === 'tasks') {
+        const first = await tasksService.getAll({ isDeleted: true, page: 1, pageSize: 100 });
+        let allTrashed = [...first.items];
+        if (first.totalPagina > 1) {
+          const restPages = await Promise.all(
+            Array.from({ length: first.totalPagina - 1 }, (_, i) =>
+              tasksService.getAll({ isDeleted: true, page: i + 2, pageSize: 100 })
+            )
+          );
+          for (const rp of restPages) allTrashed = allTrashed.concat(rp.items);
+        }
+
+        await Promise.all(allTrashed.map((t) => tasksService.restore(t.id)));
+
+        const affectedProjects = Array.from(
+          new Set(
+            allTrashed
+              .map((t) => t.idProject)
+              .filter((pid): pid is number => pid !== null)
+          )
+        );
+        await Promise.all(affectedProjects.map((pid) => projectsService.reconcileById(pid)));
+        if (affectedProjects.length > 0) notifyProjectsChanged();
+
+        setConfirmRestoreAllOpen(false);
+        setTasksPage(1);
+        toast.showSuccess('Todas las tareas fueron restauradas.');
+        await loadDeletedTasks();
+      } else {
+        await Promise.all(deletedProjects.map((p) => projectsService.restore(p.id)));
+        await Promise.all(deletedProjects.map((p) => projectsService.reconcileById(p.id)));
+        notifyProjectsChanged();
+        setConfirmRestoreAllOpen(false);
+        toast.showSuccess('Todos los proyectos fueron restaurados.');
+        await loadProjects();
+      }
+    } catch (err) {
+      setConfirmRestoreAllOpen(false);
+      if (err instanceof ApiError && err.status === 401) return;
+      toast.showError(
+        err instanceof ApiError ? err.message : 'No se pudieron restaurar todos los elementos.'
+      );
+    } finally {
+      setIsRestoringAll(false);
+    }
+  }
+
   const tasksTotal = tasksPaged?.total ?? 0;
   const projectsTotal = deletedProjects.length;
   const totalPages = Math.max(1, tasksPaged?.totalPagina ?? 1);
   const taskItems = tasksPaged?.items ?? [];
+  const currentPageNum = tasksPaged?.page ?? tasksPage;
+  const currentPageSize = tasksPaged?.pageSize ?? tasksPageSize;
+  const startItem = tasksTotal === 0 ? 0 : (currentPageNum - 1) * currentPageSize + 1;
+  const endItem = Math.min(currentPageNum * currentPageSize, tasksTotal);
+  const canRestoreAll = activeTab === 'tasks' ? tasksTotal > 0 : projectsTotal > 0;
 
   return (
     <View className="flex-1 bg-canvas dark:bg-canvas-dark">
@@ -301,23 +360,37 @@ export default function TrashScreen() {
           })}
         </View>
 
-        {/* Buscador */}
-        <View className="min-h-[44px] flex-row items-center gap-2 rounded-md border border-hairline bg-surface px-3 dark:border-hairline-dark dark:bg-surface-dark">
-          <Ionicons name="search-outline" size={16} color={palette.subtext} />
-          <TextInput
-            value={searchInput}
-            onChangeText={setSearchInput}
-            placeholder={
-              activeTab === 'tasks'
-                ? 'Buscar tareas eliminadas...'
-                : 'Buscar proyectos eliminados...'
-            }
-            placeholderTextColor={palette.mutedText}
-            className="flex-1 py-2 text-sm text-ink dark:text-ink-dark"
-          />
-          {searchInput.length > 0 ? (
-            <Pressable onPress={() => setSearchInput('')} hitSlop={8}>
-              <Ionicons name="close-circle" size={16} color={palette.mutedText} />
+        {/* Buscador + acción masiva Restaurar todas/todos */}
+        <View className="flex-row items-center gap-2">
+          <View className="min-h-[44px] flex-1 flex-row items-center gap-2 rounded-md border border-hairline bg-surface px-3 dark:border-hairline-dark dark:bg-surface-dark">
+            <Ionicons name="search-outline" size={16} color={palette.subtext} />
+            <TextInput
+              value={searchInput}
+              onChangeText={setSearchInput}
+              placeholder={
+                activeTab === 'tasks'
+                  ? 'Buscar tareas eliminadas...'
+                  : 'Buscar proyectos eliminados...'
+              }
+              placeholderTextColor={palette.mutedText}
+              className="flex-1 py-2 text-sm text-ink dark:text-ink-dark"
+            />
+            {searchInput.length > 0 ? (
+              <Pressable onPress={() => setSearchInput('')} hitSlop={8}>
+                <Ionicons name="close-circle" size={16} color={palette.mutedText} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          {canRestoreAll ? (
+            <Pressable
+              disabled={isRestoringAll}
+              onPress={() => setConfirmRestoreAllOpen(true)}
+              className="min-h-[44px] flex-row items-center gap-1.5 rounded-md border border-hairline bg-surface px-3 active:opacity-80 dark:border-hairline-dark dark:bg-surface-dark">
+              <Ionicons name="refresh-outline" size={15} color={palette.ink} />
+              <Text className="text-xs font-medium text-ink dark:text-ink-dark">
+                {activeTab === 'tasks' ? 'Restaurar todas' : 'Restaurar todos'}
+              </Text>
             </Pressable>
           ) : null}
         </View>
@@ -404,32 +477,72 @@ export default function TrashScreen() {
                 );
               })}
 
-              {/* Paginación */}
-              {totalPages > 1 ? (
-                <View className="mt-1 flex-row items-center justify-between rounded-md border border-hairline bg-surface px-3 py-2 dark:border-hairline-dark dark:bg-surface-dark">
-                  <Pressable
-                    disabled={tasksPage <= 1}
-                    onPress={() => setTasksPage((p) => Math.max(1, p - 1))}
-                    className="min-h-[40px] items-center justify-center rounded border border-hairline px-3 dark:border-hairline-dark"
-                    style={{ opacity: tasksPage <= 1 ? 0.4 : 1 }}>
-                    <Text className="text-xs font-medium text-ink dark:text-ink-dark">
-                      Anterior
+              {/* Resumen de rango, tamaño de página y paginación */}
+              {tasksTotal > 0 ? (
+                <View className="mt-1 gap-2.5 rounded-md border border-hairline bg-surface px-3 py-2.5 dark:border-hairline-dark dark:bg-surface-dark">
+                  <View className="flex-row flex-wrap items-center justify-between gap-2">
+                    <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
+                      Mostrando {startItem}–{endItem} de {tasksTotal}
                     </Text>
-                  </Pressable>
 
-                  <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
-                    Página {tasksPage} / {totalPages}
-                  </Text>
+                    <View className="flex-row items-center gap-1 rounded-md border border-hairline bg-elevated p-0.5 dark:border-hairline-dark dark:bg-elevated-dark">
+                      {PAGE_SIZE_OPTIONS.map((opt) => {
+                        const active = tasksPageSize === opt;
+                        return (
+                          <Pressable
+                            key={opt}
+                            onPress={() => {
+                              if (tasksPageSize !== opt) {
+                                setTasksPageSize(opt);
+                                setTasksPage(1);
+                              }
+                            }}
+                            className={`min-h-[28px] items-center justify-center rounded px-2 ${
+                              active ? 'bg-primary-bg dark:bg-primary-bg-dark' : ''
+                            }`}>
+                            <Text
+                              className={`font-mono text-[11px] ${
+                                active
+                                  ? 'font-semibold text-primary-text dark:text-primary-text-dark'
+                                  : 'text-subtext dark:text-subtext-dark'
+                              }`}>
+                              {opt}/pág
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
 
-                  <Pressable
-                    disabled={tasksPage >= totalPages}
-                    onPress={() => setTasksPage((p) => Math.min(totalPages, p + 1))}
-                    className="min-h-[40px] items-center justify-center rounded border border-hairline px-3 dark:border-hairline-dark"
-                    style={{ opacity: tasksPage >= totalPages ? 0.4 : 1 }}>
-                    <Text className="text-xs font-medium text-ink dark:text-ink-dark">
-                      Siguiente
-                    </Text>
-                  </Pressable>
+                  {totalPages > 1 ? (
+                    <View
+                      className="flex-row items-center justify-between pt-2"
+                      style={{ borderTopWidth: 1, borderTopColor: palette.hairline }}>
+                      <Pressable
+                        disabled={tasksPage <= 1}
+                        onPress={() => setTasksPage((p) => Math.max(1, p - 1))}
+                        className="min-h-[40px] items-center justify-center rounded border border-hairline px-3 dark:border-hairline-dark"
+                        style={{ opacity: tasksPage <= 1 ? 0.4 : 1 }}>
+                        <Text className="text-xs font-medium text-ink dark:text-ink-dark">
+                          Anterior
+                        </Text>
+                      </Pressable>
+
+                      <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
+                        Página {tasksPage} / {totalPages}
+                      </Text>
+
+                      <Pressable
+                        disabled={tasksPage >= totalPages}
+                        onPress={() => setTasksPage((p) => Math.min(totalPages, p + 1))}
+                        className="min-h-[40px] items-center justify-center rounded border border-hairline px-3 dark:border-hairline-dark"
+                        style={{ opacity: tasksPage >= totalPages ? 0.4 : 1 }}>
+                        <Text className="text-xs font-medium text-ink dark:text-ink-dark">
+                          Siguiente
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
                 </View>
               ) : null}
             </View>
@@ -517,6 +630,24 @@ export default function TrashScreen() {
         isLoading={isHardDeleting}
         onConfirm={() => void handleConfirmHardDeleteTask()}
         onCancel={() => setTaskToHardDelete(null)}
+      />
+
+      {/* Confirmación de restauración masiva */}
+      <ConfirmModal
+        visible={confirmRestoreAllOpen}
+        title={
+          activeTab === 'tasks' ? 'Restaurar todas las tareas' : 'Restaurar todos los proyectos'
+        }
+        message={
+          activeTab === 'tasks'
+            ? `¿Querés restaurar las ${tasksTotal} tareas que están en la papelera?`
+            : `¿Querés restaurar los ${projectsTotal} proyectos que están en la papelera?`
+        }
+        confirmLabel={activeTab === 'tasks' ? 'Restaurar todas' : 'Restaurar todos'}
+        variant="primary"
+        isLoading={isRestoringAll}
+        onConfirm={() => void handleConfirmRestoreAll()}
+        onCancel={() => setConfirmRestoreAllOpen(false)}
       />
 
       {/* Confirmación de borrado definitivo de proyecto (solo Admin) */}

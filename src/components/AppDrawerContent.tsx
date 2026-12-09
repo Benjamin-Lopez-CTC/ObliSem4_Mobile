@@ -87,19 +87,10 @@ export function AppDrawerContent({ navigation, state }: AppDrawerContentProps) {
     icon: keyof typeof Ionicons.glyphMap;
   }[] = [
     { label: 'Panel', route: '/(drawer)', match: '/', icon: 'grid-outline' },
-    {
-      label: 'Todas las tareas',
-      route: '/(drawer)/tasks',
-      match: '/tasks',
-      icon: 'checkbox-outline',
-    },
-    {
-      label: 'Calendario',
-      route: '/(drawer)/calendar',
-      match: '/calendar',
-      icon: 'calendar-outline',
-    },
+    { label: 'Todas las tareas', route: '/(drawer)/tasks', match: '/tasks', icon: 'checkbox-outline' },
+    { label: 'Calendario', route: '/(drawer)/calendar', match: '/calendar', icon: 'calendar-outline' },
     { label: 'Proyectos', route: '/(drawer)/projects', match: '/projects', icon: 'folder-outline' },
+    { label: 'Historial', route: '/(drawer)/history', match: '/history', icon: 'time-outline' },
     { label: 'Papelera', route: '/(drawer)/trash', match: '/trash', icon: 'trash-outline' },
   ];
 

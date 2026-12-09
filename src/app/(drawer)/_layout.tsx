@@ -1,12 +1,11 @@
 import React from "react";
 import { Drawer } from 'expo-router/drawer';
-import type { DrawerContentComponentProps } from '@react-navigation/drawer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppDrawerContent } from '@/components/AppDrawerContent';
 import { useAppTheme } from "@/context/ThemeContext";
 import { tokens } from "@/theme/tokens";
 
-function renderDrawerContent(props: DrawerContentComponentProps) {
+function renderDrawerContent(props: React.ComponentProps<typeof AppDrawerContent>) {
     return <AppDrawerContent {...props} />;
 }
 
@@ -52,6 +51,7 @@ export default function DrawerLayout() {
             <Drawer.Screen name="calendar" options={{ title: 'Calendario' }} />
             <Drawer.Screen name="projects/index" options={{ title: 'Proyectos' }} />
             <Drawer.Screen name="projects/[id]" options={{ title: 'Detalle de proyecto' }} />
+            <Drawer.Screen name="history" options={{ title: 'Historial' }} />
             <Drawer.Screen name="trash" options={{ title: 'Papelera' }} />
             <Drawer.Screen name="admin" options={{ title: 'Administración' }} />
         </Drawer>
