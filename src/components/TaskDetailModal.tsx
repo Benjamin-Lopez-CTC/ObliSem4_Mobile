@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AttachmentPreview } from '@/components/AttachmentPreview';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import { AnimatedProgressBar } from '@/components/MotionPrimitives';
 import { ZoneMapPreview } from '@/components/ZoneMapPreview';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
@@ -63,37 +64,54 @@ export function TaskDetailModal({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Animación separada: fade para el fondo y slide suave para el sheet
+  // Animación separada: fade para el fondo y slide + fade suave para el sheet (entrada y salida)
+  const [rendered, setRendered] = useState(visible && Boolean(task));
+  const renderedRef = useRef(rendered);
+  renderedRef.current = rendered;
   const backdropOpacity = useRef(new Animated.Value(0)).current;
-  const sheetTranslateY = useRef(new Animated.Value(520)).current;
+  const sheetOpacity = useRef(new Animated.Value(0)).current;
+  const sheetTranslateY = useRef(new Animated.Value(460)).current;
 
   useEffect(() => {
     if (visible && task) {
+      setRendered(true);
       setCurrentTask(task);
       setErrorMessage(null);
       setConfirmDeleteOpen(false);
 
+      backdropOpacity.stopAnimation();
+      sheetOpacity.stopAnimation();
+      sheetTranslateY.stopAnimation();
       backdropOpacity.setValue(0);
-      sheetTranslateY.setValue(520);
+      sheetOpacity.setValue(0.65);
+      sheetTranslateY.setValue(380);
 
-      Animated.parallel([
-        Animated.timing(backdropOpacity, {
-          toValue: 1,
-          duration: 200,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(sheetTranslateY, {
-          toValue: 0,
-          duration: 280,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]).start();
+      const frameId = requestAnimationFrame(() => {
+        Animated.parallel([
+          Animated.timing(backdropOpacity, {
+            toValue: 1,
+            duration: 240,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(sheetOpacity, {
+            toValue: 1,
+            duration: 200,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(sheetTranslateY, {
+            toValue: 0,
+            duration: 280,
+            easing: Easing.bezier(0.22, 1, 0.36, 1),
+            useNativeDriver: true,
+          }),
+        ]).start();
+      });
 
       // Refresca los datos desde la API (ej. URL de adjunto y subtareas actuales) si es editable
+      let cancelled = false;
       if (!readOnly && !task.isDeleted) {
-        let cancelled = false;
         void tasksService
           .getById(task.id)
           .then((fresh) => {
@@ -102,15 +120,39 @@ export function TaskDetailModal({
           .catch(() => {
             // Mantener los datos ya recibidos si falla el refresco silencioso
           });
-
-        return () => {
-          cancelled = true;
-        };
       }
-    }
-  }, [visible, task, readOnly, backdropOpacity, sheetTranslateY]);
 
-  if (!currentTask) {
+      return () => {
+        cancelled = true;
+        cancelAnimationFrame(frameId);
+      };
+    } else if (renderedRef.current) {
+      Animated.parallel([
+        Animated.timing(backdropOpacity, {
+          toValue: 0,
+          duration: 200,
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(sheetOpacity, {
+          toValue: 0.7,
+          duration: 190,
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(sheetTranslateY, {
+          toValue: 460,
+          duration: 210,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start(({ finished }) => {
+        if (finished) setRendered(false);
+      });
+    }
+  }, [visible, task, readOnly, backdropOpacity, sheetOpacity, sheetTranslateY]);
+
+  if (!rendered || !currentTask) {
     return null;
   }
 
@@ -288,7 +330,7 @@ export function TaskDetailModal({
 
   return (
     <Modal
-      visible={visible}
+      visible={rendered}
       transparent
       animationType="none"
       statusBarTranslucent
@@ -306,8 +348,14 @@ export function TaskDetailModal({
         </Animated.View>
 
         <Animated.View
-          style={{ transform: [{ translateY: sheetTranslateY }] }}
-          className="max-h-[90%] overflow-hidden rounded-t-2xl border border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark">
+          renderToHardwareTextureAndroid
+          style={{
+            maxHeight: '90%',
+            width: '100%',
+            opacity: sheetOpacity,
+            transform: [{ translateY: sheetTranslateY }],
+          }}>
+        <View className="max-h-full w-full overflow-hidden rounded-t-2xl border border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark">
           {/* Barra superior del color efectivo */}
           <View className="h-1.5 w-full" style={{ backgroundColor: accent.solid }} />
 
@@ -567,15 +615,12 @@ export function TaskDetailModal({
                   </Text>
                 </View>
 
-                <View className="h-1.5 w-full overflow-hidden rounded-full bg-elevated dark:bg-elevated-dark">
-                  <View
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${clampedProgress}%`,
-                      backgroundColor: accent.solid,
-                    }}
-                  />
-                </View>
+                <AnimatedProgressBar
+                  progress={clampedProgress}
+                  color={accent.solid}
+                  trackColor={palette.elevated}
+                  height={6}
+                />
 
                 <View className="gap-2">
                   {currentTask.subtasks.map((st) => {
@@ -708,6 +753,7 @@ export function TaskDetailModal({
               )}
             </View>
           ) : null}
+        </View>
         </Animated.View>
       </View>
 

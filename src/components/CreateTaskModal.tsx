@@ -82,13 +82,18 @@ export function CreateTaskModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Animación separada: el fondo se oscurece con fade y solo el sheet desliza suavemente desde abajo
+  // Animación separada: el fondo se oscurece con fade y el sheet desliza en textura GPU
+  const [rendered, setRendered] = useState(visible);
+  const renderedRef = useRef(rendered);
+  renderedRef.current = rendered;
   const backdropOpacity = useRef(new Animated.Value(0)).current;
-  const sheetTranslateY = useRef(new Animated.Value(480)).current;
+  const sheetOpacity = useRef(new Animated.Value(0)).current;
+  const sheetTranslateY = useRef(new Animated.Value(380)).current;
 
-  // Reinicia el formulario y dispara la animación de entrada cada vez que se abre el modal
+  // Reinicia el formulario y dispara la animación de entrada tras el primer frame nativo
   useEffect(() => {
     if (visible) {
+      setRendered(true);
       setTitle('');
       setDescription('');
       setPriority('low');
@@ -103,25 +108,62 @@ export function CreateTaskModal({
       setSelectedFile(null);
       setErrorMessage(null);
 
+      backdropOpacity.stopAnimation();
+      sheetOpacity.stopAnimation();
+      sheetTranslateY.stopAnimation();
       backdropOpacity.setValue(0);
-      sheetTranslateY.setValue(480);
+      sheetOpacity.setValue(0.7);
+      sheetTranslateY.setValue(380);
 
+      const frameId = requestAnimationFrame(() => {
+        Animated.parallel([
+          Animated.timing(backdropOpacity, {
+            toValue: 1,
+            duration: 240,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(sheetOpacity, {
+            toValue: 1,
+            duration: 200,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(sheetTranslateY, {
+            toValue: 0,
+            duration: 280,
+            easing: Easing.bezier(0.22, 1, 0.36, 1),
+            useNativeDriver: true,
+          }),
+        ]).start();
+      });
+
+      return () => cancelAnimationFrame(frameId);
+    } else if (renderedRef.current) {
       Animated.parallel([
         Animated.timing(backdropOpacity, {
-          toValue: 1,
+          toValue: 0,
           duration: 200,
-          easing: Easing.out(Easing.quad),
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(sheetOpacity, {
+          toValue: 0.7,
+          duration: 200,
+          easing: Easing.in(Easing.quad),
           useNativeDriver: true,
         }),
         Animated.timing(sheetTranslateY, {
-          toValue: 0,
-          duration: 280,
-          easing: Easing.out(Easing.cubic),
+          toValue: 380,
+          duration: 220,
+          easing: Easing.in(Easing.cubic),
           useNativeDriver: true,
         }),
-      ]).start();
+      ]).start(({ finished }) => {
+        if (finished) setRendered(false);
+      });
     }
-  }, [visible, defaultProjectId, defaultDueDate, backdropOpacity, sheetTranslateY]);
+  }, [visible, defaultProjectId, defaultDueDate, backdropOpacity, sheetOpacity, sheetTranslateY]);
 
   const parsedSubtasks = enableSubtasks ? parseSubtasksInput(subtasksRaw) : [];
 
@@ -249,9 +291,13 @@ export function CreateTaskModal({
     }
   }
 
+  if (!rendered) {
+    return null;
+  }
+
   return (
     <Modal
-      visible={visible}
+      visible={rendered}
       transparent
       animationType="none"
       statusBarTranslucent
@@ -278,8 +324,14 @@ export function CreateTaskModal({
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           className="max-h-[92%] w-full">
           <Animated.View
-            style={{ transform: [{ translateY: sheetTranslateY }] }}
-            className="max-h-full w-full overflow-hidden rounded-t-2xl border border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark">
+            renderToHardwareTextureAndroid
+            style={{
+              maxHeight: '100%',
+              width: '100%',
+              opacity: sheetOpacity,
+              transform: [{ translateY: sheetTranslateY }],
+            }}>
+          <View className="max-h-full w-full overflow-hidden rounded-t-2xl border border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark">
           {/* Encabezado */}
           <View
             className="flex-row items-center justify-between px-5 py-4"
@@ -659,6 +711,7 @@ export function CreateTaskModal({
                 </Text>
               )}
             </Pressable>
+          </View>
           </View>
           </Animated.View>
         </KeyboardAvoidingView>

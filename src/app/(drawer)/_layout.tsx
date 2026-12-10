@@ -2,6 +2,7 @@ import React from "react";
 import { Drawer } from 'expo-router/drawer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppDrawerContent } from '@/components/AppDrawerContent';
+import { ScreenTransition } from '@/components/MotionPrimitives';
 import { useAppTheme } from "@/context/ThemeContext";
 import { tokens } from "@/theme/tokens";
 
@@ -17,6 +18,9 @@ export default function DrawerLayout() {
     return (
         <Drawer
             drawerContent={renderDrawerContent}
+            screenLayout={({ navigation, children }) => (
+                <ScreenTransition navigation={navigation}>{children}</ScreenTransition>
+            )}
             screenOptions={{
                 drawerType: 'front',
                 swipeEdgeWidth: 40,

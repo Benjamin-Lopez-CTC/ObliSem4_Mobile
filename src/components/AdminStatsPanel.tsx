@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { AnimatedProgressBar } from '@/components/MotionPrimitives';
 import { useAppTheme } from '@/context/ThemeContext';
 import { isProjectOverdue, projectsService } from '@/services/projectsService';
 import { tasksService } from '@/services/tasksService';
@@ -58,6 +59,8 @@ async function fetchAllAdminTasksByDeleted(isDeleted: boolean): Promise<TaskAdmi
 }
 
 function HorizontalBarRow({ label, count, total, color, dotColor, sublabel }: BarRowProps) {
+  const { isDark } = useAppTheme();
+  const palette = isDark ? tokens.themes.dark : tokens.themes.light;
   const pct = clampPct(count, total);
 
   return (
@@ -82,15 +85,7 @@ function HorizontalBarRow({ label, count, total, color, dotColor, sublabel }: Ba
         </Text>
       </View>
 
-      <View className="h-1.5 w-full overflow-hidden rounded-full bg-elevated dark:bg-elevated-dark">
-        <View
-          className="h-full rounded-full"
-          style={{
-            width: `${pct}%`,
-            backgroundColor: color,
-          }}
-        />
-      </View>
+      <AnimatedProgressBar progress={pct} color={color} trackColor={palette.elevated} height={6} />
     </View>
   );
 }

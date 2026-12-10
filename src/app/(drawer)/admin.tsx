@@ -11,7 +11,13 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import {
+  FadeSlideView,
+  ScalePressable,
+  SegmentedControl,
+} from '@/components/MotionPrimitives';
 import { ProjectCard } from '@/components/ProjectCard';
+import { ListSkeleton } from '@/components/SkeletonLoader';
 import { TaskCard } from '@/components/TaskCard';
 import { AdminStatsPanel } from '@/components/AdminStatsPanel';
 import { TaskDetailModal } from '@/components/TaskDetailModal';
@@ -405,7 +411,7 @@ export default function AdminScreen() {
                     setErrorMessage(null);
                     setActiveTab(tab.key);
                   }}
-                  className={`min-h-[40px] items-center justify-center rounded-md border px-3.5 ${
+                  className={`min-h-[40px] items-center justify-center rounded-md border px-3.5 active:opacity-80 ${
                     active
                       ? 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
                       : 'border-transparent'
@@ -433,6 +439,8 @@ export default function AdminScreen() {
           </View>
         ) : null}
 
+        {/* ==================== CONTENIDO DE PESTAÑA ACTIVA ==================== */}
+        <FadeSlideView triggerKey={activeTab} className="gap-3">
         {/* ==================== PESTAÑA 0: ESTADÍSTICAS ==================== */}
         {activeTab === 'stats' ? (
           <AdminStatsPanel
@@ -465,9 +473,7 @@ export default function AdminScreen() {
             </View>
 
             {isLoadingUsers && users.length === 0 ? (
-              <View className="items-center py-10">
-                <ActivityIndicator size="small" color={palette.ink} />
-              </View>
+              <ListSkeleton count={3} />
             ) : filteredUsers.length === 0 ? (
               <View className="items-center rounded-lg border border-dashed border-hairline-strong p-6 dark:border-hairline-strong-dark">
                 <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
@@ -542,7 +548,8 @@ export default function AdminScreen() {
                       <View
                         className="flex-row items-center justify-between gap-2 pt-2.5"
                         style={{ borderTopWidth: 1, borderTopColor: palette.hairline }}>
-                        <Pressable
+                        <ScalePressable
+                          pressedScale={0.95}
                           onPress={() => {
                             setSelectedUserId(u.id);
                             setTasksPage(1);
@@ -553,7 +560,7 @@ export default function AdminScreen() {
                           <Text className="text-xs font-medium text-ink dark:text-ink-dark">
                             Ver tareas
                           </Text>
-                        </Pressable>
+                        </ScalePressable>
 
                         {isSelf ? (
                           <View className="rounded border border-dashed border-hairline-strong px-2.5 py-1.5 dark:border-hairline-strong-dark">
@@ -562,7 +569,8 @@ export default function AdminScreen() {
                             </Text>
                           </View>
                         ) : (
-                          <Pressable
+                          <ScalePressable
+                            pressedScale={0.95}
                             onPress={() => setUserToToggleBlock(u)}
                             className="min-h-[38px] flex-row items-center gap-1.5 rounded-md px-3"
                             style={{
@@ -596,7 +604,7 @@ export default function AdminScreen() {
                               }}>
                               {u.isBlocked ? 'Desbloquear' : 'Bloquear'}
                             </Text>
-                          </Pressable>
+                          </ScalePressable>
                         )}
                       </View>
                     </View>
@@ -638,7 +646,8 @@ export default function AdminScreen() {
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 8 }}>
-              <Pressable
+              <ScalePressable
+                pressedScale={0.95}
                 onPress={() => {
                   setSelectedUserId(null);
                   setTasksPage(1);
@@ -656,13 +665,14 @@ export default function AdminScreen() {
                   }`}>
                   Todos los usuarios
                 </Text>
-              </Pressable>
+              </ScalePressable>
 
               {users.map((u) => {
                 const active = selectedUserId === u.id;
                 return (
-                  <Pressable
+                  <ScalePressable
                     key={u.id}
+                    pressedScale={0.95}
                     onPress={() => {
                       setSelectedUserId(active ? null : u.id);
                       setTasksPage(1);
@@ -680,47 +690,28 @@ export default function AdminScreen() {
                       }`}>
                       {u.email}
                     </Text>
-                  </Pressable>
+                  </ScalePressable>
                 );
               })}
             </ScrollView>
 
-            {/* Activas vs Papelera */}
-            <View className="flex-row gap-2">
-              {[
-                { label: 'Activas', deleted: false },
-                { label: 'En papelera', deleted: true },
-              ].map((scope) => {
-                const active = tasksShowDeleted === scope.deleted;
-                return (
-                  <Pressable
-                    key={scope.label}
-                    onPress={() => {
-                      setTasksShowDeleted(scope.deleted);
-                      setTasksPage(1);
-                    }}
-                    className={`min-h-[36px] flex-1 items-center justify-center rounded-md border ${
-                      active
-                        ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
-                        : 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
-                    }`}>
-                    <Text
-                      className={`text-xs font-medium ${
-                        active
-                          ? 'text-primary-text dark:text-primary-text-dark'
-                          : 'text-subtext dark:text-subtext-dark'
-                      }`}>
-                      {scope.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            {/* Activas vs Papelera con píldora deslizante */}
+            <SegmentedControl<boolean>
+              variant="primary"
+              value={tasksShowDeleted}
+              onChange={(deleted) => {
+                setTasksShowDeleted(deleted);
+                setTasksPage(1);
+              }}
+              options={[
+                { key: 'active', value: false, label: 'Activas' },
+                { key: 'deleted', value: true, label: 'En papelera' },
+              ]}
+            />
 
+            <FadeSlideView triggerKey={`${selectedUserId ?? 'all'}:${tasksShowDeleted}`}>
             {isLoadingTasks && !tasksPaged ? (
-              <View className="items-center py-10">
-                <ActivityIndicator size="small" color={palette.ink} />
-              </View>
+              <ListSkeleton count={3} />
             ) : taskItems.length === 0 ? (
               <View className="items-center rounded-lg border border-dashed border-hairline-strong p-6 dark:border-hairline-strong-dark">
                 <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
@@ -761,6 +752,7 @@ export default function AdminScreen() {
                 ))}
               </View>
             )}
+            </FadeSlideView>
 
             {totalTaskPages > 1 ? (
               <View
@@ -811,41 +803,20 @@ export default function AdminScreen() {
               ) : null}
             </View>
 
-            <View className="flex-row gap-2">
-              {(
-                [
-                  { key: 'all', label: 'Todos' },
-                  { key: 'active', label: 'Activos' },
-                  { key: 'deleted', label: 'En papelera' },
-                ] as { key: ProjectTrashScope; label: string }[]
-              ).map((item) => {
-                const active = projectScope === item.key;
-                return (
-                  <Pressable
-                    key={item.key}
-                    onPress={() => setProjectScope(item.key)}
-                    className={`min-h-[36px] flex-1 items-center justify-center rounded-md border ${
-                      active
-                        ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
-                        : 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
-                    }`}>
-                    <Text
-                      className={`text-xs font-medium ${
-                        active
-                          ? 'text-primary-text dark:text-primary-text-dark'
-                          : 'text-subtext dark:text-subtext-dark'
-                      }`}>
-                      {item.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <SegmentedControl<ProjectTrashScope>
+              variant="primary"
+              value={projectScope}
+              onChange={setProjectScope}
+              options={[
+                { key: 'all', value: 'all', label: 'Todos' },
+                { key: 'active', value: 'active', label: 'Activos' },
+                { key: 'deleted', value: 'deleted', label: 'En papelera' },
+              ]}
+            />
 
+            <FadeSlideView triggerKey={projectScope}>
             {isLoadingProjects && projects.length === 0 ? (
-              <View className="items-center py-10">
-                <ActivityIndicator size="small" color={palette.ink} />
-              </View>
+              <ListSkeleton count={3} />
             ) : filteredProjects.length === 0 ? (
               <View className="items-center rounded-lg border border-dashed border-hairline-strong p-6 dark:border-hairline-strong-dark">
                 <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
@@ -879,6 +850,7 @@ export default function AdminScreen() {
                 ))}
               </View>
             )}
+            </FadeSlideView>
           </View>
         ) : null}
 
@@ -955,7 +927,8 @@ export default function AdminScreen() {
             ) : null}
 
             <View className="flex-row flex-wrap items-center gap-2">
-              <Pressable
+              <ScalePressable
+                pressedScale={0.95}
                 disabled={isTestingServer || isSavingServer}
                 onPress={() => void handleTestServer()}
                 className="min-h-[44px] flex-row items-center justify-center gap-1.5 rounded-md border border-hairline bg-elevated px-3.5 dark:border-hairline-dark dark:bg-elevated-dark">
@@ -967,29 +940,33 @@ export default function AdminScreen() {
                 <Text className="text-xs font-medium text-ink dark:text-ink-dark">
                   Probar conexión
                 </Text>
-              </Pressable>
+              </ScalePressable>
 
-              <Pressable
+              <ScalePressable
+                pressedScale={0.95}
                 disabled={isTestingServer || isSavingServer}
                 onPress={() => void handleResetServer()}
                 className="min-h-[44px] items-center justify-center rounded-md border border-hairline bg-elevated px-3.5 dark:border-hairline-dark dark:bg-elevated-dark">
                 <Text className="text-xs font-medium text-subtext dark:text-subtext-dark">
                   Restablecer
                 </Text>
-              </Pressable>
+              </ScalePressable>
 
-              <Pressable
+              <ScalePressable
+                pressedScale={0.96}
                 disabled={isTestingServer || isSavingServer}
                 onPress={() => void handleSaveServer()}
-                className="min-h-[44px] flex-1 flex-row items-center justify-center gap-1.5 rounded-md bg-primary-bg px-4 dark:bg-primary-bg-dark">
+                containerClassName="flex-1"
+                className="min-h-[44px] w-full flex-row items-center justify-center gap-1.5 rounded-md bg-primary-bg px-4 dark:bg-primary-bg-dark">
                 <Ionicons name="save-outline" size={15} color={palette.primaryText} />
                 <Text className="text-xs font-semibold text-primary-text dark:text-primary-text-dark">
                   Guardar URL
                 </Text>
-              </Pressable>
+              </ScalePressable>
             </View>
           </View>
         ) : null}
+        </FadeSlideView>
       </ScrollView>
 
       {/* Modal de detalle en modo solo lectura para inspección de Admin */}

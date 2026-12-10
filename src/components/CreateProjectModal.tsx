@@ -49,12 +49,17 @@ export function CreateProjectModal({ visible, onClose, onCreated }: CreateProjec
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Animación separada: fade en el fondo y deslizamiento suave del sheet
+  // Animación separada: fade en el fondo y deslizamiento en textura GPU
+  const [rendered, setRendered] = useState(visible);
+  const renderedRef = useRef(rendered);
+  renderedRef.current = rendered;
   const backdropOpacity = useRef(new Animated.Value(0)).current;
-  const sheetTranslateY = useRef(new Animated.Value(480)).current;
+  const sheetOpacity = useRef(new Animated.Value(0)).current;
+  const sheetTranslateY = useRef(new Animated.Value(380)).current;
 
   useEffect(() => {
     if (visible) {
+      setRendered(true);
       setName('');
       setDescription('');
       setStartDate(null);
@@ -63,25 +68,62 @@ export function CreateProjectModal({ visible, onClose, onCreated }: CreateProjec
       setAccentColor(null);
       setErrorMessage(null);
 
+      backdropOpacity.stopAnimation();
+      sheetOpacity.stopAnimation();
+      sheetTranslateY.stopAnimation();
       backdropOpacity.setValue(0);
-      sheetTranslateY.setValue(480);
+      sheetOpacity.setValue(0.7);
+      sheetTranslateY.setValue(380);
 
+      const frameId = requestAnimationFrame(() => {
+        Animated.parallel([
+          Animated.timing(backdropOpacity, {
+            toValue: 1,
+            duration: 240,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(sheetOpacity, {
+            toValue: 1,
+            duration: 200,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(sheetTranslateY, {
+            toValue: 0,
+            duration: 280,
+            easing: Easing.bezier(0.22, 1, 0.36, 1),
+            useNativeDriver: true,
+          }),
+        ]).start();
+      });
+
+      return () => cancelAnimationFrame(frameId);
+    } else if (renderedRef.current) {
       Animated.parallel([
         Animated.timing(backdropOpacity, {
-          toValue: 1,
+          toValue: 0,
           duration: 200,
-          easing: Easing.out(Easing.quad),
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(sheetOpacity, {
+          toValue: 0.7,
+          duration: 200,
+          easing: Easing.in(Easing.quad),
           useNativeDriver: true,
         }),
         Animated.timing(sheetTranslateY, {
-          toValue: 0,
-          duration: 280,
-          easing: Easing.out(Easing.cubic),
+          toValue: 380,
+          duration: 220,
+          easing: Easing.in(Easing.cubic),
           useNativeDriver: true,
         }),
-      ]).start();
+      ]).start(({ finished }) => {
+        if (finished) setRendered(false);
+      });
     }
-  }, [visible, backdropOpacity, sheetTranslateY]);
+  }, [visible, backdropOpacity, sheetOpacity, sheetTranslateY]);
 
   const handleDateChange = (event: DateTimePickerEvent, selected?: Date) => {
     const target = activePicker;
@@ -151,9 +193,13 @@ export function CreateProjectModal({ visible, onClose, onCreated }: CreateProjec
         ? (endDate ?? startDate ?? new Date())
         : new Date();
 
+  if (!rendered) {
+    return null;
+  }
+
   return (
     <Modal
-      visible={visible}
+      visible={rendered}
       transparent
       animationType="none"
       statusBarTranslucent
@@ -174,8 +220,14 @@ export function CreateProjectModal({ visible, onClose, onCreated }: CreateProjec
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           className="max-h-[90%]">
           <Animated.View
-            style={{ transform: [{ translateY: sheetTranslateY }] }}
-            className="overflow-hidden rounded-t-2xl border border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark">
+            renderToHardwareTextureAndroid
+            style={{
+              maxHeight: '100%',
+              width: '100%',
+              opacity: sheetOpacity,
+              transform: [{ translateY: sheetTranslateY }],
+            }}>
+          <View className="overflow-hidden rounded-t-2xl border border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark">
             {/* Encabezado */}
             <View
               className="flex-row items-center justify-between px-5 py-4"
@@ -375,6 +427,7 @@ export function CreateProjectModal({ visible, onClose, onCreated }: CreateProjec
                 </Text>
               </Pressable>
             </View>
+          </View>
           </Animated.View>
         </KeyboardAvoidingView>
       </View>

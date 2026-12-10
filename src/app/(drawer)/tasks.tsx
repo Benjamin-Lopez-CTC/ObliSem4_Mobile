@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
   RefreshControl,
@@ -13,6 +12,8 @@ import DateTimePicker, { type DateTimePickerEvent } from '@react-native-communit
 import { useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { CreateTaskModal } from '@/components/CreateTaskModal';
+import { triggerCollapsibleLayout } from '@/components/MotionPrimitives';
+import { ListSkeleton } from '@/components/SkeletonLoader';
 import { TaskCard } from '@/components/TaskCard';
 import { TaskDetailModal } from '@/components/TaskDetailModal';
 import { useAuth } from '@/context/AuthContext';
@@ -369,7 +370,10 @@ export default function TasksScreen() {
           </View>
 
           <Pressable
-            onPress={() => setFiltersOpen((v) => !v)}
+            onPress={() => {
+              triggerCollapsibleLayout();
+              setFiltersOpen((v) => !v);
+            }}
             className={`min-h-[46px] flex-row items-center justify-center gap-1.5 rounded-lg border px-3.5 ${
               filtersOpen || activeFiltersCount > 0
                 ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
@@ -409,7 +413,7 @@ export default function TasksScreen() {
                     }
                     setPage(1);
                   }}
-                  className={`min-h-[36px] flex-row items-center justify-center gap-1 rounded-md border px-2.5 ${
+                  className={`min-h-[36px] flex-row items-center justify-center gap-1 rounded-md border px-2.5 active:opacity-80 ${
                     active
                       ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
                       : 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
@@ -466,7 +470,7 @@ export default function TasksScreen() {
                         setPriorityFilter(item.value);
                         setPage(1);
                       }}
-                      className={`min-h-[34px] items-center justify-center rounded border px-2.5 ${
+                      className={`min-h-[34px] items-center justify-center rounded border px-2.5 active:opacity-80 ${
                         active
                           ? 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
                           : 'border-transparent'
@@ -704,9 +708,7 @@ export default function TasksScreen() {
 
         {/* Listado de tareas */}
         {isLoading && !paged ? (
-          <View className="items-center py-12">
-            <ActivityIndicator size="small" color={palette.ink} />
-          </View>
+          <ListSkeleton count={4} />
         ) : items.length === 0 ? (
           <View className="items-center gap-2 rounded-lg border border-dashed border-hairline-strong px-6 py-10 dark:border-hairline-strong-dark">
             <Ionicons name="checkbox-outline" size={26} color={palette.mutedText} />

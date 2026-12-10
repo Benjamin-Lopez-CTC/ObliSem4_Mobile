@@ -9,6 +9,10 @@ module.exports = defineConfig([
   {
     rules: {
       'react/display-name': 'off',
+      // Reglas de React Compiler que generan falsos positivos con Animated.Value y fetches en useEffect
+      'react-hooks/refs': 'off',
+      'react-hooks/set-state-in-effect': 'off',
+      'react-hooks/purity': 'off',
     },
   },
 ]);

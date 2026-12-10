@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, Easing, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { AnimatedProgressBar, triggerCollapsibleLayout } from '@/components/MotionPrimitives';
 import { useAppTheme } from '@/context/ThemeContext';
 import { getAccentPalette, tokens } from '@/theme/tokens';
 import type { ProjectReadDTO, SubtaskReadDto, TaskReadDto } from '@/types/api';
@@ -19,7 +20,7 @@ interface TaskCardProps {
   footerSlot?: React.ReactNode;
 }
 
-export function TaskCard({
+function TaskCardBase({
   task,
   project = null,
   creatorEmail = null,
@@ -43,6 +44,70 @@ export function TaskCard({
   const hasZone = task.zoneLatitude !== null && task.zoneLongitude !== null;
   const clampedProgress = Math.min(100, Math.max(0, task.progressPercent || 0));
 
+  // Micro-pop táctil al marcar o desmarcar la tarea
+  const checkScale = useRef(new Animated.Value(1)).current;
+  const prevDoneRef = useRef(isDone);
+  useEffect(() => {
+    if (prevDoneRef.current !== isDone) {
+      prevDoneRef.current = isDone;
+      checkScale.setValue(0.84);
+      Animated.sequence([
+        Animated.timing(checkScale, {
+          toValue: 1.12,
+          duration: 110,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(checkScale, {
+          toValue: 1,
+          duration: 100,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }
+  }, [isDone, checkScale]);
+
+  // Rotación suave del indicador de subtareas
+  const chevronAnim = useRef(new Animated.Value(0)).current;
+  const chevronRotate = chevronAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '90deg'],
+  });
+
+  const handleToggleExpand = () => {
+    const next = !isExpanded;
+    triggerCollapsibleLayout();
+    setIsExpanded(next);
+    Animated.timing(chevronAnim, {
+      toValue: next ? 1 : 0,
+      duration: 180,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    }).start();
+  };
+
+  // Respuesta táctil sutil de la tarjeta completa al tocar para abrir el detalle
+  const cardScale = useRef(new Animated.Value(1)).current;
+  const handleCardPressIn = () => {
+    if (!onPress) return;
+    Animated.timing(cardScale, {
+      toValue: 0.982,
+      duration: 90,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    }).start();
+  };
+  const handleCardPressOut = () => {
+    if (!onPress) return;
+    Animated.spring(cardScale, {
+      toValue: 1,
+      speed: 30,
+      bounciness: 3,
+      useNativeDriver: true,
+    }).start();
+  };
+
   // Si el padre no pasa isOverdue explícito, lo calculamos según la fecha límite
   const computedOverdue =
     isOverdue !== undefined
@@ -50,7 +115,8 @@ export function TaskCard({
       : !isDone && Boolean(task.dueDate) && new Date(task.dueDate as string).getTime() < Date.now();
 
   return (
-    <View
+    <Animated.View
+      style={{ transform: [{ scale: cardScale }] }}
       className={`rounded-lg border border-hairline bg-surface p-3.5 dark:border-hairline-dark dark:bg-surface-dark ${
         isDone ? 'opacity-65' : ''
       }`}>
@@ -63,17 +129,20 @@ export function TaskCard({
             hitSlop={10}
             accessibilityLabel={
               isDone ? 'Marcar tarea como pendiente' : 'Marcar tarea como completada'
-            }
-            className={`mt-0.5 h-5 w-5 items-center justify-center rounded border ${
-              isDone
-                ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
-                : 'border-hairline-strong dark:border-hairline-strong-dark'
-            }`}>
-            {isBusy ? (
-              <ActivityIndicator size="small" color={palette.ink} />
-            ) : isDone ? (
-              <Ionicons name="checkmark" size={13} color={palette.primaryText} />
-            ) : null}
+            }>
+            <Animated.View
+              style={{ transform: [{ scale: checkScale }] }}
+              className={`mt-0.5 h-5 w-5 items-center justify-center rounded border ${
+                isDone
+                  ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
+                  : 'border-hairline-strong dark:border-hairline-strong-dark'
+              }`}>
+              {isBusy ? (
+                <ActivityIndicator size="small" color={palette.ink} />
+              ) : isDone ? (
+                <Ionicons name="checkmark" size={13} color={palette.primaryText} />
+              ) : null}
+            </Animated.View>
           </Pressable>
         ) : (
           <View
@@ -82,7 +151,12 @@ export function TaskCard({
           />
         )}
 
-        <Pressable disabled={!onPress} onPress={onPress} className="flex-1 gap-1">
+        <Pressable
+          disabled={!onPress}
+          onPress={onPress}
+          onPressIn={handleCardPressIn}
+          onPressOut={handleCardPressOut}
+          className="flex-1 gap-1 active:opacity-85">
           <View className="flex-row items-start justify-between gap-2">
             <View className="flex-1 flex-row items-center gap-2">
               {!readOnly && onComplete ? (
@@ -216,23 +290,27 @@ export function TaskCard({
           className="mt-3 pl-8 pt-2.5"
           style={{ borderTopWidth: 1, borderTopColor: palette.hairline }}>
           <Pressable
-            onPress={() => setIsExpanded((prev) => !prev)}
+            onPress={handleToggleExpand}
             className="flex-row items-center justify-between py-1">
-            <Text className="font-mono text-[11px] text-subtext dark:text-subtext-dark">
-              {isExpanded ? '▼' : '▶'} Subtareas {task.completedSubtasks}/{task.subtasksCount}
-            </Text>
+            <View className="flex-row items-center gap-1.5">
+              <Animated.View style={{ transform: [{ rotate: chevronRotate }] }}>
+                <Ionicons name="chevron-forward" size={12} color={palette.subtext} />
+              </Animated.View>
+              <Text className="font-mono text-[11px] text-subtext dark:text-subtext-dark">
+                Subtareas {task.completedSubtasks}/{task.subtasksCount}
+              </Text>
+            </View>
             <Text className="font-mono text-[11px] text-subtext dark:text-subtext-dark">
               {clampedProgress}%
             </Text>
           </Pressable>
 
-          <View className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-elevated dark:bg-elevated-dark">
-            <View
-              className="h-full rounded-full"
-              style={{
-                width: `${clampedProgress}%`,
-                backgroundColor: accent.solid,
-              }}
+          <View className="mt-1.5">
+            <AnimatedProgressBar
+              progress={clampedProgress}
+              color={accent.solid}
+              trackColor={palette.elevated}
+              height={4}
             />
           </View>
 
@@ -275,6 +353,19 @@ export function TaskCard({
           {footerSlot}
         </View>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
+
+// Memoización por datos para evitar re-renderizar listas completas al abrir/cerrar modales
+export const TaskCard = React.memo(TaskCardBase, (prev, next) => {
+  if (prev.footerSlot || next.footerSlot) return false;
+  return (
+    prev.task === next.task &&
+    prev.project === next.project &&
+    prev.creatorEmail === next.creatorEmail &&
+    prev.isOverdue === next.isOverdue &&
+    prev.isBusy === next.isBusy &&
+    prev.readOnly === next.readOnly
+  );
+});

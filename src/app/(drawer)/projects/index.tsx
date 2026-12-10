@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -12,7 +11,9 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { CreateProjectModal } from '@/components/CreateProjectModal';
+import { triggerCollapsibleLayout } from '@/components/MotionPrimitives';
 import { ProjectCard } from '@/components/ProjectCard';
+import { ListSkeleton } from '@/components/SkeletonLoader';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
@@ -223,7 +224,10 @@ export default function ProjectsScreen() {
           </View>
 
           <Pressable
-            onPress={() => setFiltersOpen((v) => !v)}
+            onPress={() => {
+              triggerCollapsibleLayout();
+              setFiltersOpen((v) => !v);
+            }}
             className={`min-h-[46px] flex-row items-center justify-center gap-1.5 rounded-lg border px-3.5 ${
               filtersOpen || activeFiltersCount > 0
                 ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
@@ -262,7 +266,7 @@ export default function ProjectsScreen() {
                       setSortDesc(opt.key === 'createdAt');
                     }
                   }}
-                  className={`min-h-[36px] items-center justify-center rounded-md border px-2.5 ${
+                  className={`min-h-[36px] items-center justify-center rounded-md border px-2.5 active:opacity-80 ${
                     active
                       ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
                       : 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
@@ -308,7 +312,7 @@ export default function ProjectsScreen() {
                     <Pressable
                       key={st || 'all'}
                       onPress={() => setStatusFilter(st)}
-                      className={`min-h-[34px] items-center justify-center rounded-md border px-2.5 ${
+                      className={`min-h-[34px] items-center justify-center rounded-md border px-2.5 active:opacity-80 ${
                         active
                           ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
                           : 'border-hairline bg-elevated dark:border-hairline-dark dark:bg-elevated-dark'
@@ -394,9 +398,7 @@ export default function ProjectsScreen() {
 
         {/* Listado de proyectos */}
         {isLoading && projects.length === 0 ? (
-          <View className="items-center py-12">
-            <ActivityIndicator size="small" color={palette.ink} />
-          </View>
+          <ListSkeleton count={3} />
         ) : projects.length === 0 ? (
           <View className="items-center gap-2 rounded-lg border border-dashed border-hairline-strong px-6 py-10 dark:border-hairline-strong-dark">
             <Ionicons name="folder-open-outline" size={26} color={palette.mutedText} />

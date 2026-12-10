@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { usePathname, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { triggerCollapsibleLayout } from '@/components/MotionPrimitives';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
@@ -35,13 +36,19 @@ export function AppDrawerContent({ navigation, state }: AppDrawerContentProps) {
 
   const [projects, setProjects] = useState<ProjectReadDTO[]>([]);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const hasLoadedOnceRef = useRef(false);
 
   const palette = isDark ? tokens.themes.dark : tokens.themes.light;
 
-  // Mantiene la lista lateral de proyectos sincronizada al abrir el drawer o cambiar proyectos
+  // Mantiene la lista lateral sincronizada en el primer montaje, al cambiar proyectos o al abrir el drawer (evita pedir al cerrar)
   useEffect(() => {
     if (!isAuthenticated) {
+      hasLoadedOnceRef.current = false;
       setProjects([]);
+      return;
+    }
+
+    if (hasLoadedOnceRef.current && !isDrawerOpen) {
       return;
     }
 
@@ -49,7 +56,10 @@ export function AppDrawerContent({ navigation, state }: AppDrawerContentProps) {
     projectsService
       .getAll({ isDeleted: false })
       .then((list) => {
-        if (active) setProjects(list);
+        if (active) {
+          hasLoadedOnceRef.current = true;
+          setProjects(list);
+        }
       })
       .catch((err) => {
         console.warn('[AppDrawerContent] Error al cargar proyectos:', err);
@@ -234,7 +244,7 @@ export function AppDrawerContent({ navigation, state }: AppDrawerContentProps) {
                       key={option.label}
                       disabled={isUpdating}
                       onPress={() => void handleSelectTheme(option.value)}
-                      className={`min-h-[40px] flex-1 items-center justify-center rounded border ${
+                      className={`min-h-[40px] flex-1 items-center justify-center rounded border active:opacity-80 ${
                         active
                           ? 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
                           : 'border-transparent'
@@ -265,7 +275,10 @@ export function AppDrawerContent({ navigation, state }: AppDrawerContentProps) {
           )}
 
           <Pressable
-            onPress={() => setIsUserMenuOpen((prev) => !prev)}
+            onPress={() => {
+              triggerCollapsibleLayout();
+              setIsUserMenuOpen((prev) => !prev);
+            }}
             className={`min-h-[48px] flex-row items-center justify-between rounded-md border px-3 active:opacity-80 ${
               isUserMenuOpen
                 ? 'border-hairline-strong bg-elevated dark:border-hairline-strong-dark dark:bg-elevated-dark'

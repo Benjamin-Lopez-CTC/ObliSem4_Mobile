@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
     ActivityIndicator,
+    Animated,
+    Easing,
     Image,
     KeyboardAvoidingView,
     Modal,
-    Platform,
     Pressable,
     ScrollView,
+    StyleSheet,
     Text,
     TextInput,
     View,
@@ -14,6 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Link, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { ScalePressable } from '@/components/MotionPrimitives';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
@@ -41,8 +44,55 @@ export default function LoginScreen() {
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
-    // Modal para cambiar la URL de la API dinamicamente
+    // Modal para cambiar la URL de la API dinamicamente (con animación suave de entrada y salida)
     const [isServerModalOpen, setIsServerModalOpen] = useState(false);
+    const [serverModalRendered, setServerModalRendered] = useState(false);
+    const serverModalRenderedRef = useRef(false);
+    serverModalRenderedRef.current = serverModalRendered;
+    const serverBackdropOpacity = useRef(new Animated.Value(0)).current;
+    const serverCardScale = useRef(new Animated.Value(0.94)).current;
+
+    useEffect(() => {
+        if (isServerModalOpen) {
+            setServerModalRendered(true);
+            serverBackdropOpacity.stopAnimation();
+            serverCardScale.stopAnimation();
+            serverBackdropOpacity.setValue(0);
+            serverCardScale.setValue(0.94);
+
+            Animated.parallel([
+                Animated.timing(serverBackdropOpacity, {
+                    toValue: 1,
+                    duration: 180,
+                    easing: Easing.out(Easing.quad),
+                    useNativeDriver: true,
+                }),
+                Animated.timing(serverCardScale, {
+                    toValue: 1,
+                    duration: 210,
+                    easing: Easing.out(Easing.cubic),
+                    useNativeDriver: true,
+                }),
+            ]).start();
+        } else if (serverModalRenderedRef.current) {
+            Animated.parallel([
+                Animated.timing(serverBackdropOpacity, {
+                    toValue: 0,
+                    duration: 150,
+                    easing: Easing.in(Easing.quad),
+                    useNativeDriver: true,
+                }),
+                Animated.timing(serverCardScale, {
+                    toValue: 0.95,
+                    duration: 150,
+                    easing: Easing.in(Easing.quad),
+                    useNativeDriver: true,
+                }),
+            ]).start(({ finished }) => {
+                if (finished) setServerModalRendered(false);
+            });
+        }
+    }, [isServerModalOpen, serverBackdropOpacity, serverCardScale]);
     const [serverUrlInput, setServerUrlInput] = useState(getApiBaseUrl());
     const [isTestingUrl, setIsTestingUrl] = useState(false);
     const [serverStatus, setServerStatus] = useState<{ ok: boolean; message: string } | null>(null);
@@ -197,10 +247,10 @@ export default function LoginScreen() {
                     </View>
                 </View>
 
-                <Pressable
+                <ScalePressable
                     disabled={isSubmitting}
                     onPress={() => void handleLogin()}
-                    className="min-h-[48px] flex-row items-center justify-center rounded-md bg-primary-bg px-4 active:opacity-80 disabled:opacity-50 dark:bg-primary-bg-dark">
+                    className="min-h-[48px] flex-row items-center justify-center rounded-md bg-primary-bg px-4 disabled:opacity-50 dark:bg-primary-bg-dark">
                     {isSubmitting ? (
                     <ActivityIndicator size="small" color={palette.primaryText} />
                     ) : (
@@ -208,7 +258,7 @@ export default function LoginScreen() {
                         Iniciar sesión
                     </Text>
                     )}
-                </Pressable>
+                </ScalePressable>
 
                 <View
                     className="flex-row items-center justify-center gap-1.5 pt-4"
@@ -228,17 +278,30 @@ export default function LoginScreen() {
         </KeyboardAvoidingView>
 
         {/* Modal de configuración dinámica de URL de API */}
+        {serverModalRendered ? (
         <Modal
-            visible={isServerModalOpen}
+            visible={serverModalRendered}
             transparent
-            animationType="fade"
+            animationType="none"
+            statusBarTranslucent
+            navigationBarTranslucent
             onRequestClose={() => setIsServerModalOpen(false)}>
-            <Pressable
-            onPress={() => setIsServerModalOpen(false)}
-            className="flex-1 items-center justify-center px-5"
-            style={{ backgroundColor: palette.scrim }}>
-            <Pressable
-                onPress={() => {}}
+            <View className="flex-1 items-center justify-center px-5">
+            <Animated.View
+                style={[
+                    StyleSheet.absoluteFill,
+                    { backgroundColor: palette.scrim, opacity: serverBackdropOpacity },
+                ]}>
+                <Pressable
+                    onPress={() => setIsServerModalOpen(false)}
+                    style={StyleSheet.absoluteFill}
+                />
+            </Animated.View>
+            <Animated.View
+                style={{
+                    opacity: serverBackdropOpacity,
+                    transform: [{ scale: serverCardScale }],
+                }}
                 className="w-full max-w-sm gap-4 rounded-lg border border-hairline bg-surface p-5 dark:border-hairline-dark dark:bg-surface-dark">
                 <View
                     className="flex-row items-center justify-between pb-3"
@@ -308,9 +371,10 @@ export default function LoginScreen() {
                     </Pressable>
                 </View>
                 </View>
-            </Pressable>
-            </Pressable>
+            </Animated.View>
+            </View>
         </Modal>
+        ) : null}
         </SafeAreaView>
     );
 }

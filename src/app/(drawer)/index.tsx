@@ -1,9 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { CreateTaskModal } from '@/components/CreateTaskModal';
+import {
+  AnimatedProgressBar,
+  FadeSlideView,
+  ScalePressable,
+  SegmentedControl,
+} from '@/components/MotionPrimitives';
 import { ProjectCard } from '@/components/ProjectCard';
+import { DashboardSkeleton } from '@/components/SkeletonLoader';
 import { TaskCard } from '@/components/TaskCard';
 import { TaskDetailModal } from '@/components/TaskDetailModal';
 import { useAuth } from '@/context/AuthContext';
@@ -243,13 +250,13 @@ export default function DashboardScreen() {
             </Text>
           </View>
 
-          <Pressable
+          <ScalePressable
             onPress={() => setIsCreateTaskOpen(true)}
-            className="min-h-[44px] flex-row items-center justify-center rounded-md bg-primary-bg px-3.5 active:opacity-80 dark:bg-primary-bg-dark">
+            className="min-h-[44px] flex-row items-center justify-center rounded-md bg-primary-bg px-3.5 dark:bg-primary-bg-dark">
             <Text className="text-xs font-medium text-primary-text dark:text-primary-text-dark">
               + Nueva tarea
             </Text>
-          </Pressable>
+          </ScalePressable>
         </View>
 
         {errorMessage ? (
@@ -264,9 +271,7 @@ export default function DashboardScreen() {
         ) : null}
 
         {isLoading && !dashboard ? (
-          <View className="items-center py-12">
-            <ActivityIndicator size="small" color={palette.ink} />
-          </View>
+          <DashboardSkeleton />
         ) : (
           <>
             {/* Franja de estadísticas (2x2) */}
@@ -348,12 +353,12 @@ export default function DashboardScreen() {
                         {dashboard.stats.onTimePercent}%
                       </Text>
                     </View>
-                    <View className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-elevated dark:bg-elevated-dark">
-                      <View
-                        className="h-full rounded-full bg-ink dark:bg-ink-dark"
-                        style={{
-                          width: `${Math.min(100, Math.max(0, dashboard.stats.onTimePercent))}%`,
-                        }}
+                    <View className="mt-3">
+                      <AnimatedProgressBar
+                        progress={dashboard.stats.onTimePercent}
+                        color={palette.ink}
+                        trackColor={palette.elevated}
+                        height={6}
                       />
                     </View>
                   </View>
@@ -361,38 +366,23 @@ export default function DashboardScreen() {
               </View>
             ) : null}
 
-            {/* Barra compacta de filtros */}
+            {/* Barra compacta de filtros (estrictamente 2 líneas: fila desplazable + colores) */}
             <View className="gap-2.5 rounded-lg border border-hairline bg-surface p-3 dark:border-hairline-dark dark:bg-surface-dark">
-              <View className="flex-row flex-wrap items-center gap-2">
-                <View className="flex-row rounded-md border border-hairline bg-elevated p-0.5 dark:border-hairline-dark dark:bg-elevated-dark">
-                  {(
-                    [
-                      { label: 'Todas', value: null },
-                      { label: 'Alta', value: 'high' },
-                      { label: 'Baja', value: 'low' },
-                    ] as { label: string; value: TaskPriority | null }[]
-                  ).map((item) => {
-                    const active = priorityFilter === item.value;
-                    return (
-                      <Pressable
-                        key={item.label}
-                        onPress={() => setPriorityFilter(item.value)}
-                        className={`min-h-[34px] items-center justify-center rounded border px-2.5 ${
-                          active
-                            ? 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
-                            : 'border-transparent'
-                        }`}>
-                        <Text
-                          className={`font-mono text-[11px] ${
-                            active
-                              ? 'font-medium text-ink dark:text-ink-dark'
-                              : 'text-subtext dark:text-subtext-dark'
-                          }`}>
-                          {item.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={{ width: 174 }}>
+                  <SegmentedControl<TaskPriority | null>
+                    compact
+                    value={priorityFilter}
+                    onChange={setPriorityFilter}
+                    options={[
+                      { key: 'all', value: null, label: 'Todas' },
+                      { key: 'high', value: 'high', label: 'Alta' },
+                      { key: 'low', value: 'low', label: 'Baja' },
+                    ]}
+                  />
                 </View>
 
                 {[
@@ -412,10 +402,11 @@ export default function DashboardScreen() {
                     toggle: () => setOnlySubtasks((v) => !v),
                   },
                 ].map((chip) => (
-                  <Pressable
+                  <ScalePressable
                     key={chip.label}
+                    pressedScale={0.95}
                     onPress={chip.toggle}
-                    className={`min-h-[36px] items-center justify-center rounded-md border px-2.5 ${
+                    className={`min-h-[38px] items-center justify-center rounded-md border px-2.5 ${
                       chip.active
                         ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
                         : 'border-hairline dark:border-hairline-dark'
@@ -428,9 +419,9 @@ export default function DashboardScreen() {
                       }`}>
                       {chip.label}
                     </Text>
-                  </Pressable>
+                  </ScalePressable>
                 ))}
-              </View>
+              </ScrollView>
 
               {/* 6 colores de acento + Todos */}
               <View
@@ -517,42 +508,20 @@ export default function DashboardScreen() {
               )}
             </View>
 
-            {/* Pestañas segmentadas: Vencidas / Hoy / Próximas */}
+            {/* Pestañas segmentadas: Vencidas / Hoy / Próximas con píldora deslizante */}
             <View className="gap-3">
-              <View className="flex-row rounded-lg border border-hairline bg-elevated p-1 dark:border-hairline-dark dark:bg-elevated-dark">
-                {(
-                  [
-                    { key: 'overdue', label: 'Vencidas', count: buckets.overdue.length },
-                    { key: 'today', label: 'Hoy', count: buckets.today.length },
-                    { key: 'upcoming', label: 'Próximas', count: buckets.upcoming.length },
-                  ] as { key: BucketKey; label: string; count: number }[]
-                ).map((tab) => {
-                  const active = activeBucket === tab.key;
-                  return (
-                    <Pressable
-                      key={tab.key}
-                      onPress={() => setActiveBucket(tab.key)}
-                      className={`min-h-[40px] flex-1 flex-row items-center justify-center gap-1.5 rounded-md border ${
-                        active
-                          ? 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
-                          : 'border-transparent'
-                      }`}>
-                      <Text
-                        className={`text-xs font-medium ${
-                          active
-                            ? 'text-ink dark:text-ink-dark'
-                            : 'text-subtext dark:text-subtext-dark'
-                        }`}>
-                        {tab.label}
-                      </Text>
-                      <Text className="font-mono text-[11px] text-subtext dark:text-subtext-dark">
-                        {tab.count}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <SegmentedControl<BucketKey>
+                value={activeBucket}
+                onChange={setActiveBucket}
+                options={[
+                  { key: 'overdue', value: 'overdue', label: 'Vencidas', badge: buckets.overdue.length },
+                  { key: 'today', value: 'today', label: 'Hoy', badge: buckets.today.length },
+                  { key: 'upcoming', value: 'upcoming', label: 'Próximas', badge: buckets.upcoming.length },
+                ]}
+              />
 
+              <FadeSlideView
+                triggerKey={`${activeBucket}:${priorityFilter ?? 'all'}:${onlyLocation}:${onlyAttachment}:${onlySubtasks}:${accentFilter ?? 'all'}`}>
               {visibleTasks.length === 0 ? (
                 <View className="rounded-lg border border-dashed border-hairline-strong p-6 dark:border-hairline-strong-dark">
                   <Text className="text-center font-mono text-xs text-subtext dark:text-subtext-dark">
@@ -585,6 +554,7 @@ export default function DashboardScreen() {
                   ) : null}
                 </View>
               )}
+              </FadeSlideView>
             </View>
           </>
         )}
@@ -592,12 +562,14 @@ export default function DashboardScreen() {
 
       {/* Botón flotante solo ícono para Admin en la esquina inferior derecha */}
       {user?.role === 'Admin' ? (
-        <Pressable
+        <ScalePressable
+          pressedScale={0.93}
           onPress={() => router.push('/(drawer)/admin' as never)}
           accessibilityLabel="Panel de administración"
-          className="absolute bottom-6 right-5 h-12 w-12 items-center justify-center rounded-full border border-hairline-strong bg-surface active:opacity-80 dark:border-hairline-strong-dark dark:bg-surface-dark">
+          containerClassName="absolute bottom-6 right-5"
+          className="h-12 w-12 items-center justify-center rounded-full border border-hairline-strong bg-surface dark:border-hairline-strong-dark dark:bg-surface-dark">
           <Ionicons name="shield-checkmark-outline" size={20} color={palette.ink} />
-        </Pressable>
+        </ScalePressable>
       ) : null}
 
       {/* Modal de creación de tarea */}

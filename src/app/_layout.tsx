@@ -18,6 +18,7 @@ import {
   JetBrainsMono_500Medium,
   JetBrainsMono_600SemiBold
 } from '@expo-google-fonts/jetbrains-mono';
+import { BootLoadingScreen } from '@/components/SkeletonLoader';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { ThemeProvider, useAppTheme } from '@/context/ThemeContext';
 import { ToastProvider } from '@/context/ToastContext';
@@ -46,7 +47,7 @@ function NavigationGuard() {
   return (
     <>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      <Slot />
+      {isHydrating ? <BootLoadingScreen /> : <Slot />}
     </>
   )
 }

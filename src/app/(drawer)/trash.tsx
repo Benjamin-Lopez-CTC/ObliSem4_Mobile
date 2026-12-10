@@ -10,7 +10,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import { FadeSlideView } from '@/components/MotionPrimitives';
 import { ProjectCard } from '@/components/ProjectCard';
+import { ListSkeleton } from '@/components/SkeletonLoader';
 import { TaskCard } from '@/components/TaskCard';
 import { TaskDetailModal } from '@/components/TaskDetailModal';
 import { useAuth } from '@/context/AuthContext';
@@ -334,7 +336,7 @@ export default function TrashScreen() {
               <Pressable
                 key={tab.key}
                 onPress={() => setActiveTab(tab.key)}
-                className={`min-h-[44px] flex-1 flex-row items-center justify-center gap-2 rounded-md border px-3 ${
+                className={`min-h-[44px] flex-1 flex-row items-center justify-center gap-2 rounded-md border px-3 active:opacity-80 ${
                   active
                     ? 'border-ink bg-primary-bg dark:border-ink-dark dark:bg-primary-bg-dark'
                     : 'border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark'
@@ -408,15 +410,11 @@ export default function TrashScreen() {
           </View>
         ) : null}
 
-        {/* Contenido pestaña Tareas */}
+        {/* Contenido pestaña activa con transición sutil */}
+        <FadeSlideView triggerKey={activeTab}>
         {activeTab === 'tasks' ? (
           isLoadingTasks ? (
-            <View className="items-center py-10">
-              <ActivityIndicator size="small" color={palette.ink} />
-              <Text className="mt-2 font-mono text-xs text-subtext dark:text-subtext-dark">
-                Cargando tareas eliminadas...
-              </Text>
-            </View>
+            <ListSkeleton count={3} />
           ) : taskItems.length === 0 ? (
             <View className="items-center rounded-lg border border-dashed border-hairline-strong bg-surface p-8 dark:border-hairline-strong-dark dark:bg-surface-dark">
               <Ionicons name="trash-outline" size={24} color={palette.mutedText} />
@@ -548,12 +546,7 @@ export default function TrashScreen() {
             </View>
           )
         ) : /* Contenido pestaña Proyectos */ isLoadingProjects ? (
-          <View className="items-center py-10">
-            <ActivityIndicator size="small" color={palette.ink} />
-            <Text className="mt-2 font-mono text-xs text-subtext dark:text-subtext-dark">
-              Cargando proyectos eliminados...
-            </Text>
-          </View>
+          <ListSkeleton count={3} />
         ) : filteredDeletedProjects.length === 0 ? (
           <View className="items-center rounded-lg border border-dashed border-hairline-strong bg-surface p-8 dark:border-hairline-strong-dark dark:bg-surface-dark">
             <Ionicons name="folder-outline" size={24} color={palette.mutedText} />
@@ -608,6 +601,7 @@ export default function TrashScreen() {
             })}
           </View>
         )}
+        </FadeSlideView>
       </ScrollView>
 
       {/* Detalle de tarea en modo solo lectura */}

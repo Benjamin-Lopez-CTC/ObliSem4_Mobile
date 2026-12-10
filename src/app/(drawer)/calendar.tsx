@@ -1,7 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
+import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { CreateTaskModal } from '@/components/CreateTaskModal';
+import { FadeSlideView } from '@/components/MotionPrimitives';
+import { ListSkeleton } from '@/components/SkeletonLoader';
 import { TaskCard } from '@/components/TaskCard';
 import { TaskDetailModal } from '@/components/TaskDetailModal';
 import { useAuth } from '@/context/AuthContext';
@@ -13,7 +24,19 @@ import { tasksService } from '@/services/tasksService';
 import { getAccentPalette, tokens } from '@/theme/tokens';
 import type { ProjectReadDTO, SubtaskReadDto, TaskReadDto } from '@/types/api';
 import { ApiError } from '@/utils/errors';
-import { toDateOnlyString } from '@/utils/format';
+import { formatDateOnly, toDateOnlyString } from '@/utils/format';
+
+const MAX_PROJECT_LANES = 2;
+const OPEN_ENDED_TAIL_DAYS = 3;
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return hex;
+  return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
+}
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const MONTHS_ES = [
@@ -35,6 +58,107 @@ interface CalendarCell {
   date: Date;
   key: string;
   inCurrentMonth: boolean;
+}
+
+interface CalendarProjectSpan {
+  project: ProjectReadDTO;
+  startKey: string;
+  endKey: string | null;
+  visualEndKey: string;
+  accentSolid: string;
+}
+
+interface WeekProjectSegment {
+  span: CalendarProjectSpan;
+  startCol: number;
+  endCol: number;
+  startsInWeek: boolean;
+  endsInWeek: boolean;
+  dayOffsets: number[];
+}
+
+function extractDateKey(raw?: string | null): string | null {
+  if (!raw) return null;
+  const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (match) return match[1];
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return toDateOnlyString(parsed);
+}
+
+function addDaysToKey(dateKey: string, days: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return toDateOnlyString(new Date(y, m - 1, d + days));
+}
+
+function diffDaysBetweenKeys(fromKey: string, toKey: string): number {
+  const [fy, fm, fd] = fromKey.split('-').map(Number);
+  const [ty, tm, td] = toKey.split('-').map(Number);
+  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000);
+}
+
+function buildWeekProjectLanes(
+  week: CalendarCell[],
+  spans: CalendarProjectSpan[]
+): { lanes: WeekProjectSegment[][]; overflowCount: number } {
+  if (week.length === 0 || spans.length === 0) {
+    return { lanes: [], overflowCount: 0 };
+  }
+
+  const weekStartKey = week[0].key;
+  const weekEndKey = week[week.length - 1].key;
+
+  const overlapping = spans.filter(
+    (s) => s.startKey <= weekEndKey && s.visualEndKey >= weekStartKey
+  );
+
+  if (overlapping.length === 0) {
+    return { lanes: [], overflowCount: 0 };
+  }
+
+  const allLanes: WeekProjectSegment[][] = [];
+
+  for (const span of overlapping) {
+    const startCol = Math.max(0, diffDaysBetweenKeys(weekStartKey, span.startKey));
+    const endCol = Math.min(6, diffDaysBetweenKeys(weekStartKey, span.visualEndKey));
+    const startsInWeek = span.startKey >= weekStartKey;
+    const endsInWeek = span.endKey !== null && span.visualEndKey <= weekEndKey;
+
+    const dayOffsets: number[] = [];
+    for (let col = startCol; col <= endCol; col++) {
+      dayOffsets.push(diffDaysBetweenKeys(span.startKey, week[col].key));
+    }
+
+    const segment: WeekProjectSegment = {
+      span,
+      startCol,
+      endCol,
+      startsInWeek,
+      endsInWeek,
+      dayOffsets,
+    };
+
+    // Ubica el segmento en la primera fila libre sin superposición
+    let placed = false;
+    for (const lane of allLanes) {
+      const last = lane[lane.length - 1];
+      if (!last || last.endCol < segment.startCol) {
+        lane.push(segment);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      allLanes.push([segment]);
+    }
+  }
+
+  const visibleLanes = allLanes.slice(0, MAX_PROJECT_LANES);
+  const overflowCount = allLanes
+    .slice(MAX_PROJECT_LANES)
+    .reduce((acc, lane) => acc + lane.length, 0);
+
+  return { lanes: visibleLanes, overflowCount };
 }
 
 function buildMonthGrid(year: number, month: number): CalendarCell[] {
@@ -70,6 +194,7 @@ function formatSelectedHeading(dateKey: string): string {
 }
 
 export default function CalendarScreen() {
+  const router = useRouter();
   const { isAuthenticated, projectsVersion, notifyProjectsChanged } = useAuth();
   const { isDark } = useAppTheme();
   const toast = useToast();
@@ -81,6 +206,37 @@ export default function CalendarScreen() {
   const [viewYear, setViewYear] = useState(today.getFullYear());
   const [viewMonth, setViewMonth] = useState(today.getMonth());
   const [selectedKey, setSelectedKey] = useState(todayKey);
+
+  // Deslizamiento horizontal sutil al cambiar de mes (100% GPU)
+  const monthDirectionRef = useRef<-1 | 0 | 1>(0);
+  const monthSlideX = useRef(new Animated.Value(0)).current;
+  const monthOpacity = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    const dir = monthDirectionRef.current;
+    if (dir === 0) return;
+    monthDirectionRef.current = 0;
+
+    monthSlideX.stopAnimation();
+    monthOpacity.stopAnimation();
+    monthSlideX.setValue(dir * 22);
+    monthOpacity.setValue(0.35);
+
+    Animated.parallel([
+      Animated.timing(monthSlideX, {
+        toValue: 0,
+        duration: 180,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(monthOpacity, {
+        toValue: 1,
+        duration: 160,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [viewYear, viewMonth, monthSlideX, monthOpacity]);
 
   const [tasks, setTasks] = useState<TaskReadDto[]>([]);
   const [projects, setProjects] = useState<ProjectReadDTO[]>([]);
@@ -164,6 +320,45 @@ export default function CalendarScreen() {
   }, [cells]);
   const selectedTasks = tasksByDay[selectedKey] ?? [];
 
+  // Proyectos activos con fecha de inicio para dibujar barras continuas por semana
+  const projectSpans = useMemo<CalendarProjectSpan[]>(() => {
+    const spans: CalendarProjectSpan[] = [];
+    for (const project of projects) {
+      if (project.isDeleted || project.status === 'Archivado') continue;
+      const startKey = extractDateKey(project.startDate);
+      if (!startKey) continue;
+      const rawEndKey = extractDateKey(project.endDate);
+      const endKey = rawEndKey && rawEndKey >= startKey ? rawEndKey : null;
+      const visualEndKey = endKey ?? addDaysToKey(startKey, OPEN_ENDED_TAIL_DAYS - 1);
+
+      spans.push({
+        project,
+        startKey,
+        endKey,
+        visualEndKey,
+        accentSolid: getAccentPalette(project.accentColor).solid,
+      });
+    }
+    // Orden estable por fecha de inicio y luego ID para mantener consistencia entre semanas
+    spans.sort((a, b) => a.startKey.localeCompare(b.startKey) || a.project.id - b.project.id);
+    return spans;
+  }, [projects]);
+
+  const weekProjectLanes = useMemo(
+    () => weeks.map((week) => buildWeekProjectLanes(week, projectSpans)),
+    [weeks, projectSpans]
+  );
+
+  // Proyectos activos en el día seleccionado (los sin fecha fin figuran desde su inicio si no están completados)
+  const activeProjectsForSelectedDay = useMemo(() => {
+    return projectSpans.filter((span) => {
+      if (selectedKey < span.startKey) return false;
+      if (span.endKey !== null) return selectedKey <= span.endKey;
+      if (span.project.status === 'Completado') return selectedKey <= span.visualEndKey;
+      return true;
+    });
+  }, [projectSpans, selectedKey]);
+
   // Fecha preseleccionada (18:00 local, o 23:59 si es hoy y ya pasaron las 18:00) al crear tarea desde el calendario
   const selectedDefaultDueDate = useMemo(() => {
     const parts = selectedKey.split('-').map(Number);
@@ -176,6 +371,7 @@ export default function CalendarScreen() {
   }, [selectedKey, todayKey]);
 
   const goToPrevMonth = () => {
+    monthDirectionRef.current = -1;
     if (viewMonth === 0) {
       setViewMonth(11);
       setViewYear((y) => y - 1);
@@ -185,6 +381,7 @@ export default function CalendarScreen() {
   };
 
   const goToNextMonth = () => {
+    monthDirectionRef.current = 1;
     if (viewMonth === 11) {
       setViewMonth(0);
       setViewYear((y) => y + 1);
@@ -286,7 +483,7 @@ export default function CalendarScreen() {
               Calendario
             </Text>
             <Text className="mt-1 text-xs text-subtext dark:text-subtext-dark">
-              Visualizá tus tareas por fecha límite.
+              Visualizá tus tareas y rangos de proyectos por fecha.
             </Text>
           </View>
 
@@ -343,82 +540,233 @@ export default function CalendarScreen() {
           </View>
 
           {/* Grilla de días agrupada por semanas de 7 columnas exactas */}
-          <View className="gap-1">
-            {weeks.map((week, weekIdx) => (
-              <View key={week[0]?.key ?? weekIdx} className="flex-row">
-                {week.map((cell) => {
-                  const dayTasks = tasksByDay[cell.key] ?? [];
-                  const isSelected = cell.key === selectedKey;
-                  const isToday = cell.key === todayKey;
+          <Animated.View
+            className="gap-1.5"
+            style={{ opacity: monthOpacity, transform: [{ translateX: monthSlideX }] }}>
+            {weeks.map((week, weekIdx) => {
+              const { lanes, overflowCount } = weekProjectLanes[weekIdx] ?? {
+                lanes: [],
+                overflowCount: 0,
+              };
 
-                  // Hasta 3 puntos de color por día
-                  const dots = dayTasks.slice(0, 3).map((t) => {
-                    const effColor =
-                      t.idProject && projectsById[t.idProject]
-                        ? projectsById[t.idProject].accentColor
-                        : t.accentColor;
-                    const isOverdue =
-                      !t.completedAt && t.dueDate
-                        ? new Date(t.dueDate).getTime() < Date.now()
-                        : false;
-                    if (isOverdue && !effColor) return palette.danger;
-                    return getAccentPalette(effColor).solid;
-                  });
+              return (
+                <View key={week[0]?.key ?? weekIdx} className="gap-1">
+                  <View className="flex-row">
+                    {week.map((cell) => {
+                      const dayTasks = tasksByDay[cell.key] ?? [];
+                      const isSelected = cell.key === selectedKey;
+                      const isToday = cell.key === todayKey;
 
-                  return (
-                    <Pressable
-                      key={cell.key}
-                      onPress={() => {
-                        setSelectedKey(cell.key);
-                        if (!cell.inCurrentMonth) {
-                          setViewYear(cell.date.getFullYear());
-                          setViewMonth(cell.date.getMonth());
-                        }
-                      }}
-                      className="flex-1 items-center py-0.5">
-                      <View
-                        className={`h-10 w-10 items-center justify-center rounded-lg ${
-                          isSelected ? 'bg-primary-bg dark:bg-primary-bg-dark' : ''
-                        }`}
-                        style={
-                          !isSelected && isToday
-                            ? { borderWidth: 1.5, borderColor: palette.ink }
-                            : undefined
-                        }>
-                        <Text
-                          className={`font-mono text-xs font-medium ${
-                            isSelected
-                              ? 'text-primary-text dark:text-primary-text-dark'
-                              : cell.inCurrentMonth
-                                ? 'text-ink dark:text-ink-dark'
-                                : 'text-muted-text opacity-45 dark:text-muted-text-dark'
-                          }`}>
-                          {cell.date.getDate()}
-                        </Text>
+                      // Hasta 3 puntos de color por día
+                      const dots = dayTasks.slice(0, 3).map((t) => {
+                        const effColor =
+                          t.idProject && projectsById[t.idProject]
+                            ? projectsById[t.idProject].accentColor
+                            : t.accentColor;
+                        const isOverdue =
+                          !t.completedAt && t.dueDate
+                            ? new Date(t.dueDate).getTime() < Date.now()
+                            : false;
+                        if (isOverdue && !effColor) return palette.danger;
+                        return getAccentPalette(effColor).solid;
+                      });
 
-                        {/* Puntos indicadores de tareas */}
-                        <View className="mt-0.5 h-1.5 flex-row items-center gap-0.5">
-                          {dots.map((dotColor, idx) => (
-                            <View
-                              key={idx}
-                              className="h-1.5 w-1.5 rounded-full"
-                              style={{
-                                backgroundColor: isSelected ? palette.primaryText : dotColor,
-                              }}
-                            />
-                          ))}
+                      return (
+                        <Pressable
+                          key={cell.key}
+                          onPress={() => {
+                            setSelectedKey(cell.key);
+                            if (!cell.inCurrentMonth) {
+                              setViewYear(cell.date.getFullYear());
+                              setViewMonth(cell.date.getMonth());
+                            }
+                          }}
+                          className="flex-1 items-center py-0.5">
+                          <View
+                            className="h-10 w-10 items-center justify-center"
+                            style={{
+                              borderRadius: 8,
+                              backgroundColor: isSelected ? palette.primaryBg : 'transparent',
+                              borderWidth: !isSelected && isToday ? 1.5 : 0,
+                              borderColor: !isSelected && isToday ? palette.ink : 'transparent',
+                            }}>
+                            <Text
+                              className={`font-mono text-xs font-medium ${
+                                isSelected
+                                  ? 'text-primary-text dark:text-primary-text-dark'
+                                  : cell.inCurrentMonth
+                                    ? 'text-ink dark:text-ink-dark'
+                                    : 'text-muted-text opacity-45 dark:text-muted-text-dark'
+                              }`}>
+                              {cell.date.getDate()}
+                            </Text>
+
+                            {/* Puntos indicadores de tareas */}
+                            <View className="mt-0.5 h-1.5 flex-row items-center gap-0.5">
+                              {dots.map((dotColor, idx) => (
+                                <View
+                                  key={idx}
+                                  className="h-1.5 w-1.5 rounded-full"
+                                  style={{
+                                    backgroundColor: isSelected ? palette.primaryText : dotColor,
+                                  }}
+                                />
+                              ))}
+                            </View>
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  {/* Líneas continuas finas de duración de proyectos para esta semana */}
+                  {lanes.length > 0 ? (
+                    <View style={{ gap: 3, paddingBottom: 2 }}>
+                      {lanes.map((lane, laneIdx) => (
+                        <View key={laneIdx} className="relative w-full" style={{ height: 5 }}>
+                          {lane.map((seg) => {
+                            const leftPct = (seg.startCol / 7) * 100;
+                            const widthPct = ((seg.endCol - seg.startCol + 1) / 7) * 100;
+                            const isOpenEnded = seg.span.endKey === null;
+                            const wrapsFromPrev = !seg.startsInWeek;
+                            const wrapsToNext = !seg.endsInWeek && !isOpenEnded;
+
+                            return (
+                              <View
+                                key={seg.span.project.id}
+                                pointerEvents="none"
+                                style={{
+                                  position: 'absolute',
+                                  top: 0,
+                                  bottom: 0,
+                                  left: `${leftPct}%`,
+                                  width: `${widthPct}%`,
+                                  paddingLeft: seg.startsInWeek ? 4 : 0,
+                                  paddingRight: seg.endsInWeek ? 4 : 0,
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                }}>
+                                {/* Tope vertical al inicio real del proyecto */}
+                                {seg.startsInWeek ? (
+                                  <View
+                                    style={{
+                                      width: 1.5,
+                                      height: 5,
+                                      borderRadius: 0.75,
+                                      backgroundColor: seg.span.accentSolid,
+                                    }}
+                                  />
+                                ) : null}
+
+                                {/* Guiones de continuación si viene de la semana anterior */}
+                                {wrapsFromPrev ? (
+                                  <View
+                                    style={{
+                                      flexDirection: 'row',
+                                      alignItems: 'center',
+                                      gap: 2,
+                                      marginRight: 2,
+                                    }}>
+                                    {[0.45, 0.7, 0.9].map((op, i) => (
+                                      <View
+                                        key={i}
+                                        style={{
+                                          width: 3,
+                                          height: 1.5,
+                                          borderRadius: 0.75,
+                                          backgroundColor: seg.span.accentSolid,
+                                          opacity: op,
+                                        }}
+                                      />
+                                    ))}
+                                  </View>
+                                ) : null}
+
+                                {/* Tramo principal (1.5px de grosor) o degradado nativo continuo sin fecha fin */}
+                                {isOpenEnded ? (
+                                  (() => {
+                                    const firstOffset = seg.dayOffsets[0] ?? 0;
+                                    const lastOffset =
+                                      seg.dayOffsets[seg.dayOffsets.length - 1] ?? firstOffset;
+                                    const startAlpha = 1 - firstOffset / OPEN_ENDED_TAIL_DAYS;
+                                    const endAlpha = 1 - (lastOffset + 1) / OPEN_ENDED_TAIL_DAYS;
+                                    const gradient = `linear-gradient(to right, ${hexToRgba(seg.span.accentSolid, startAlpha)} 0%, ${hexToRgba(seg.span.accentSolid, endAlpha)} 100%)`;
+                                    return (
+                                      <View
+                                        className="flex-1"
+                                        style={{
+                                          height: 1.5,
+                                          backgroundImage: gradient,
+                                        }}
+                                      />
+                                    );
+                                  })()
+                                ) : (
+                                  <View
+                                    className="flex-1"
+                                    style={{
+                                      height: 1.5,
+                                      backgroundColor: seg.span.accentSolid,
+                                    }}
+                                  />
+                                )}
+
+                                {/* Guiones de continuación si sigue en la semana siguiente */}
+                                {wrapsToNext ? (
+                                  <View
+                                    style={{
+                                      flexDirection: 'row',
+                                      alignItems: 'center',
+                                      gap: 2,
+                                      marginLeft: 2,
+                                    }}>
+                                    {[0.9, 0.7, 0.45].map((op, i) => (
+                                      <View
+                                        key={i}
+                                        style={{
+                                          width: 3,
+                                          height: 1.5,
+                                          borderRadius: 0.75,
+                                          backgroundColor: seg.span.accentSolid,
+                                          opacity: op,
+                                        }}
+                                      />
+                                    ))}
+                                  </View>
+                                ) : null}
+
+                                {/* Tope vertical al fin real del proyecto */}
+                                {seg.endsInWeek ? (
+                                  <View
+                                    style={{
+                                      width: 1.5,
+                                      height: 5,
+                                      borderRadius: 0.75,
+                                      backgroundColor: seg.span.accentSolid,
+                                    }}
+                                  />
+                                ) : null}
+                              </View>
+                            );
+                          })}
                         </View>
-                      </View>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ))}
-          </View>
+                      ))}
+
+                      {overflowCount > 0 ? (
+                        <Text className="text-right font-mono text-[9px] text-subtext dark:text-subtext-dark">
+                          +{overflowCount} más
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+          </Animated.View>
         </View>
 
-        {/* Tareas del día seleccionado */}
-        <View className="gap-3">
+        {/* Tareas y proyectos del día seleccionado */}
+        <FadeSlideView triggerKey={selectedKey} className="gap-3">
           <View className="flex-row items-center justify-between gap-2">
             <View className="flex-1 flex-row items-center gap-2">
               <Text className="text-sm font-semibold text-ink dark:text-ink-dark">
@@ -440,10 +788,51 @@ export default function CalendarScreen() {
             </Pressable>
           </View>
 
-          {isLoading && tasks.length === 0 ? (
-            <View className="items-center py-8">
-              <ActivityIndicator size="small" color={palette.ink} />
+          {/* Proyectos activos en el día seleccionado */}
+          {activeProjectsForSelectedDay.length > 0 ? (
+            <View className="gap-1.5">
+              <Text className="text-[11px] font-medium uppercase tracking-wider text-subtext dark:text-subtext-dark">
+                Proyectos activos ({activeProjectsForSelectedDay.length})
+              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8 }}>
+                {activeProjectsForSelectedDay.map(({ project, startKey, endKey, accentSolid }) => {
+                  const accent = getAccentPalette(project.accentColor);
+                  return (
+                    <Pressable
+                      key={project.id}
+                      onPress={() => router.push(`/(drawer)/projects/${project.id}`)}
+                      className="flex-row items-center gap-2 rounded-lg border px-2.5 py-1.5 active:opacity-75"
+                      style={{
+                        backgroundColor: accent.soft,
+                        borderColor: accent.border,
+                      }}>
+                      <View
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: accentSolid }}
+                      />
+                      <View>
+                        <Text
+                          numberOfLines={1}
+                          className="max-w-[160px] text-xs font-semibold"
+                          style={{ color: isDark ? accent.textDark : accent.textLight }}>
+                          {project.name}
+                        </Text>
+                        <Text className="font-mono text-[10px] text-subtext dark:text-subtext-dark">
+                          {formatDateOnly(startKey)} → {endKey ? formatDateOnly(endKey) : 'Sin fin'}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
             </View>
+          ) : null}
+
+          {isLoading && tasks.length === 0 ? (
+            <ListSkeleton count={3} />
           ) : selectedTasks.length === 0 ? (
             <View className="items-center gap-1.5 rounded-lg border border-dashed border-hairline-strong p-6 dark:border-hairline-strong-dark">
               <Ionicons name="calendar-clear-outline" size={22} color={palette.mutedText} />
@@ -466,7 +855,7 @@ export default function CalendarScreen() {
               ))}
             </View>
           )}
-        </View>
+        </FadeSlideView>
       </ScrollView>
 
       <CreateTaskModal

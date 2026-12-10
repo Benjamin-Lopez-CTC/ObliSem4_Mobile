@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,6 +12,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { AccentColorPicker } from '@/components/AccentColorPicker';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { CreateTaskModal } from '@/components/CreateTaskModal';
+import {
+  AnimatedProgressBar,
+  FadeSlideView,
+  ScalePressable,
+} from '@/components/MotionPrimitives';
+import { ListSkeleton } from '@/components/SkeletonLoader';
 import { TaskCard } from '@/components/TaskCard';
 import { TaskDetailModal } from '@/components/TaskDetailModal';
 import { useAuth } from '@/context/AuthContext';
@@ -258,16 +263,18 @@ export default function ProjectDetailScreen() {
         }>
         {/* Barra superior: volver + archivar + papelera */}
         <View className="flex-row items-center justify-between gap-2">
-          <Pressable
+          <ScalePressable
+            pressedScale={0.95}
             onPress={() => router.back()}
             className="min-h-[40px] flex-row items-center gap-1.5 rounded-md border border-hairline bg-surface px-3 dark:border-hairline-dark dark:bg-surface-dark">
             <Ionicons name="arrow-back" size={16} color={palette.ink} />
             <Text className="text-xs font-medium text-ink dark:text-ink-dark">Volver</Text>
-          </Pressable>
+          </ScalePressable>
 
           {project ? (
             <View className="flex-row items-center gap-2">
-              <Pressable
+              <ScalePressable
+                pressedScale={0.95}
                 disabled={isUpdatingMeta}
                 onPress={() => void handleToggleArchive()}
                 className="min-h-[40px] flex-row items-center gap-1.5 rounded-md border border-hairline bg-surface px-3 dark:border-hairline-dark dark:bg-surface-dark">
@@ -279,9 +286,10 @@ export default function ProjectDetailScreen() {
                 <Text className="text-xs font-medium text-ink dark:text-ink-dark">
                   {isArchived ? 'Desarchivar' : 'Archivar'}
                 </Text>
-              </Pressable>
+              </ScalePressable>
 
-              <Pressable
+              <ScalePressable
+                pressedScale={0.95}
                 onPress={() => setConfirmDeleteOpen(true)}
                 className="min-h-[40px] flex-row items-center gap-1.5 rounded-md px-3"
                 style={{
@@ -293,7 +301,7 @@ export default function ProjectDetailScreen() {
                 <Text className="text-xs font-medium text-danger dark:text-danger-dark">
                   Papelera
                 </Text>
-              </Pressable>
+              </ScalePressable>
             </View>
           ) : null}
         </View>
@@ -310,11 +318,9 @@ export default function ProjectDetailScreen() {
         ) : null}
 
         {isLoading && !project ? (
-          <View className="items-center py-12">
-            <ActivityIndicator size="small" color={palette.ink} />
-          </View>
+          <ListSkeleton count={3} />
         ) : project ? (
-          <>
+          <FadeSlideView triggerKey={project.id} className="gap-4">
             {/* Ficha del proyecto */}
             <View className="overflow-hidden rounded-xl border border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark">
               <View className="h-1.5 w-full" style={{ backgroundColor: accent.solid }} />
@@ -349,15 +355,12 @@ export default function ProjectDetailScreen() {
                       {project.completeTasks}/{project.tasksCount} tareas · {clampedProgress}%
                     </Text>
                   </View>
-                  <View className="h-2 w-full overflow-hidden rounded-full bg-elevated dark:bg-elevated-dark">
-                    <View
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${clampedProgress}%`,
-                        backgroundColor: accent.solid,
-                      }}
-                    />
-                  </View>
+                  <AnimatedProgressBar
+                    progress={clampedProgress}
+                    color={accent.solid}
+                    trackColor={palette.elevated}
+                    height={8}
+                  />
                 </View>
 
                 {/* Estado actual (automático) + aviso de plazo vencido */}
@@ -501,7 +504,7 @@ export default function ProjectDetailScreen() {
                 </View>
               )}
             </View>
-          </>
+          </FadeSlideView>
         ) : null}
       </ScrollView>
 

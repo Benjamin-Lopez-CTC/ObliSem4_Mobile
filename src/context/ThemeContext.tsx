@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useColorScheme } from 'nativewind';
 import { useAuth } from './AuthContext';
 import { usersService } from '@/services/usersService';
@@ -17,11 +17,18 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const { colorScheme, setColorScheme } = useColorScheme();
   const { user, isAuthenticated, updateLocalTheme } = useAuth();
   const [preference, setPreference] = useState<ThemePreference>(null);
-  const [isUpdating, setIsUpdating] = useState(false);
+  const lastAppliedRef = useRef<ThemePreference | undefined>(undefined);
+  const lastUserKeyRef = useRef<string | null>(null);
 
-  // Sincroniza el tema al iniciar sesión o restaurar el perfil del usuario
+  // Sincroniza el tema solo cuando cambia realmente el usuario o su tema en el servidor
   useEffect(() => {
     const userPref: ThemePreference = user?.theme ?? null;
+    const userKey = `${user?.id ?? 'anon'}:${userPref ?? 'system'}`;
+    if (lastUserKeyRef.current === userKey) return;
+    lastUserKeyRef.current = userKey;
+
+    if (lastAppliedRef.current === userPref) return;
+    lastAppliedRef.current = userPref;
     setPreference(userPref);
     setColorScheme(userPref ?? 'system');
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -29,7 +36,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setThemePreference = useCallback(
     async (pref: ThemePreference) => {
-      const previous = preference;
+      if (pref === lastAppliedRef.current) return;
+
+      const previous = lastAppliedRef.current ?? null;
+      lastAppliedRef.current = pref;
+      lastUserKeyRef.current = `${user?.id ?? 'anon'}:${pref ?? 'system'}`;
+
+      // Aplica inmediatamente en un único render sin esperar la red ni disparar re-renders extra
       setPreference(pref);
       setColorScheme(pref ?? 'system');
 
@@ -37,35 +50,33 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      // Actualización optimista para evitar parpadeo mientras responde la API
-      updateLocalTheme(pref);
-      setIsUpdating(true);
       try {
         await usersService.updateTheme(pref);
+        updateLocalTheme(pref);
       } catch (err) {
         // Revertir si la API falla
+        lastAppliedRef.current = previous;
+        lastUserKeyRef.current = `${user?.id ?? 'anon'}:${previous ?? 'system'}`;
         setPreference(previous);
         setColorScheme(previous ?? 'system');
         updateLocalTheme(previous);
         throw err;
-      } finally {
-        setIsUpdating(false);
       }
     },
-    [isAuthenticated, preference, setColorScheme, updateLocalTheme]
+    [isAuthenticated, user?.id, setColorScheme, updateLocalTheme]
   );
 
-  return (
-    <ThemeContext.Provider
-      value={{
-        preference,
-        isDark: colorScheme === 'dark',
-        isUpdating,
-        setThemePreference,
-      }}>
-      {children}
-    </ThemeContext.Provider>
+  const value = useMemo<ThemeContextValue>(
+    () => ({
+      preference,
+      isDark: colorScheme === 'dark',
+      isUpdating: false,
+      setThemePreference,
+    }),
+    [preference, colorScheme, setThemePreference]
   );
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
 export function useAppTheme() {

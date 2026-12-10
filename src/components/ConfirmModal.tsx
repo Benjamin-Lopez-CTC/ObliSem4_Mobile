@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     Animated,
@@ -39,37 +39,66 @@ export function ConfirmModal({
     const { isDark } = useAppTheme();
     const palette = isDark ? tokens.themes.dark : tokens.themes.light;
 
+    const [rendered, setRendered] = useState(visible);
+    const renderedRef = useRef(rendered);
+    renderedRef.current = rendered;
     const backdropOpacity = useRef(new Animated.Value(0)).current;
     const cardScale = useRef(new Animated.Value(0.94)).current;
 
-
     useEffect(() => {
         if (visible) {
+            setRendered(true);
+            backdropOpacity.stopAnimation();
+            cardScale.stopAnimation();
             backdropOpacity.setValue(0);
             cardScale.setValue(0.94);
 
+            const frameId = requestAnimationFrame(() => {
+                Animated.parallel([
+                    Animated.timing(backdropOpacity, {
+                        toValue: 1,
+                        duration: 180,
+                        easing: Easing.out(Easing.quad),
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(cardScale, {
+                        toValue: 1,
+                        duration: 210,
+                        easing: Easing.out(Easing.cubic),
+                        useNativeDriver: true,
+                    }),
+                ]).start();
+            });
+            return () => cancelAnimationFrame(frameId);
+        } else if (renderedRef.current) {
             Animated.parallel([
                 Animated.timing(backdropOpacity, {
-                    toValue: 1,
-                    duration: 180,
-                    easing: Easing.out(Easing.quad),
+                    toValue: 0,
+                    duration: 150,
+                    easing: Easing.in(Easing.quad),
                     useNativeDriver: true,
                 }),
                 Animated.timing(cardScale, {
-                    toValue: 1,
-                    duration: 220,
-                    easing: Easing.out(Easing.cubic),
+                    toValue: 0.95,
+                    duration: 150,
+                    easing: Easing.in(Easing.quad),
                     useNativeDriver: true,
                 }),
-            ]).start();
+            ]).start(({ finished }) => {
+                if (finished) setRendered(false);
+            });
         }
     }, [visible, backdropOpacity, cardScale]);
+
+    if (!rendered) {
+        return null;
+    }
 
     const isDanger = variant === 'danger';
 
     return (
         <Modal
-            visible={visible}
+            visible={rendered}
             transparent
             animationType="none"
             statusBarTranslucent
@@ -92,11 +121,14 @@ export function ConfirmModal({
                 </Animated.View>
 
                 <Animated.View
+                    renderToHardwareTextureAndroid
                     style={{
+                        width: '100%',
+                        maxWidth: 380,
                         opacity: backdropOpacity,
                         transform: [{ scale: cardScale }],
-                    }}
-                    className="w-full max-w-[380px] overflow-hidden rounded-xl border border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark">
+                    }}>
+                <View className="w-full overflow-hidden rounded-xl border border-hairline bg-surface dark:border-hairline-dark dark:bg-surface-dark">
                     <View className="gap-3 p-5">
                         <View className="flex-row items-center gap-3">
                             <View
@@ -157,6 +189,7 @@ export function ConfirmModal({
                             </Text>
                         </Pressable>
                     </View>
+                </View>
                 </Animated.View>
             </View>
         </Modal>

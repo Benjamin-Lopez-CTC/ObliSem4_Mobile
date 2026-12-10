@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
+  Animated,
+  Easing,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -10,6 +11,12 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import {
+  FadeSlideView,
+  ScalePressable,
+  triggerCollapsibleLayout,
+} from '@/components/MotionPrimitives';
+import { ListSkeleton } from '@/components/SkeletonLoader';
 import { TaskDetailModal } from '@/components/TaskDetailModal';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
@@ -110,6 +117,210 @@ function computeCompletionStreaks(
   }
 
   return { current, best: Math.max(best, current) };
+}
+
+interface CollapsibleDayGroupProps {
+  group: HistoryDayGroup;
+  isCollapsed: boolean;
+  onToggle: () => void;
+  isDark: boolean;
+  palette: typeof tokens.themes.light | typeof tokens.themes.dark;
+  getEventTagPalette: (kind: HistoryEventKind) => (typeof tokens.accents)[keyof typeof tokens.accents];
+  onSelectEvent: (ev: HistoryEventItem) => void;
+}
+
+function CollapsibleDayGroup({
+  group,
+  isCollapsed,
+  onToggle,
+  isDark,
+  palette,
+  getEventTagPalette,
+  onSelectEvent,
+}: CollapsibleDayGroupProps) {
+  const [rendered, setRendered] = useState(!isCollapsed);
+  const renderedRef = useRef(rendered);
+  renderedRef.current = rendered;
+
+  const chevronAnim = useRef(new Animated.Value(isCollapsed ? 0 : 1)).current;
+  const contentOpacity = useRef(new Animated.Value(isCollapsed ? 0 : 1)).current;
+  const contentTranslateY = useRef(new Animated.Value(isCollapsed ? -6 : 0)).current;
+
+  useEffect(() => {
+    Animated.timing(chevronAnim, {
+      toValue: isCollapsed ? 0 : 1,
+      duration: 180,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    }).start();
+
+    if (!isCollapsed) {
+      if (!renderedRef.current) {
+        triggerCollapsibleLayout();
+        setRendered(true);
+      }
+      contentOpacity.stopAnimation();
+      contentTranslateY.stopAnimation();
+      contentOpacity.setValue(0);
+      contentTranslateY.setValue(-8);
+
+      Animated.parallel([
+        Animated.timing(contentOpacity, {
+          toValue: 1,
+          duration: 200,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(contentTranslateY, {
+          toValue: 0,
+          duration: 220,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start();
+    } else if (renderedRef.current) {
+      Animated.parallel([
+        Animated.timing(contentOpacity, {
+          toValue: 0,
+          duration: 130,
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(contentTranslateY, {
+          toValue: -6,
+          duration: 130,
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]).start(({ finished }) => {
+        if (finished) {
+          triggerCollapsibleLayout();
+          setRendered(false);
+        }
+      });
+    }
+  }, [isCollapsed, chevronAnim, contentOpacity, contentTranslateY]);
+
+  const chevronRotate = chevronAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '90deg'],
+  });
+
+  return (
+    <View className="gap-3">
+      {/* Nodo y etiqueta clicable del día para expandir/contraer */}
+      <View className="relative flex-row items-center">
+        <View
+          style={{
+            position: 'absolute',
+            left: -22,
+            width: 12,
+            height: 12,
+            borderRadius: 999,
+            backgroundColor: group.isToday ? tokens.accents.green.solid : palette.ink,
+            borderWidth: 2,
+            borderColor: palette.canvas,
+          }}
+        />
+
+        <ScalePressable
+          pressedScale={0.96}
+          hitSlop={6}
+          onPress={onToggle}
+          accessibilityLabel={
+            isCollapsed
+              ? `Expandir eventos de ${group.heading}`
+              : `Contraer eventos de ${group.heading}`
+          }
+          className="min-h-[34px] flex-row items-center gap-2 rounded-full border border-hairline-strong bg-surface px-3 py-1 dark:border-hairline-strong-dark dark:bg-surface-dark">
+          <Animated.View style={{ transform: [{ rotate: chevronRotate }] }}>
+            <Ionicons name="chevron-forward" size={13} color={palette.subtext} />
+          </Animated.View>
+          <Text className="text-xs font-semibold text-ink dark:text-ink-dark">
+            {group.heading}
+          </Text>
+          <Text className="font-mono text-[11px] text-subtext dark:text-subtext-dark">
+            · {group.events.length}
+          </Text>
+        </ScalePressable>
+      </View>
+
+      {/* Tarjetas de eventos del día con animación suave al desplegar/contraer */}
+      {rendered ? (
+        <Animated.View
+          className="gap-2.5"
+          style={{ opacity: contentOpacity, transform: [{ translateY: contentTranslateY }] }}>
+          {group.events.map((ev) => {
+            const tagAccent = getEventTagPalette(ev.kind);
+            const projAccent = getAccentPalette(ev.accentColor);
+
+            return (
+              <ScalePressable
+                key={ev.id}
+                pressedScale={0.982}
+                pressedOpacity={0.9}
+                onPress={() => onSelectEvent(ev)}
+                className="gap-2 rounded-lg border border-hairline bg-surface p-3.5 dark:border-hairline-dark dark:bg-surface-dark">
+                <View className="flex-row items-center justify-between gap-2">
+                  <View
+                    className="rounded px-2 py-0.5"
+                    style={{
+                      backgroundColor: tagAccent.soft,
+                      borderWidth: 1,
+                      borderColor: tagAccent.border,
+                    }}>
+                    <Text
+                      className="font-mono text-[10px] font-semibold"
+                      style={{
+                        color: isDark ? tagAccent.textDark : tagAccent.textLight,
+                      }}>
+                      {ev.tagLabel}
+                    </Text>
+                  </View>
+
+                  <Text className="font-mono text-[11px] text-subtext dark:text-subtext-dark">
+                    {ev.timeLabel}
+                  </Text>
+                </View>
+
+                <Text
+                  numberOfLines={2}
+                  className="text-sm font-semibold leading-5 text-ink dark:text-ink-dark">
+                  {ev.title}
+                </Text>
+
+                {ev.description ? (
+                  <Text
+                    numberOfLines={2}
+                    className="text-xs leading-5 text-subtext dark:text-subtext-dark">
+                    {ev.description}
+                  </Text>
+                ) : null}
+
+                <View className="mt-0.5 flex-row flex-wrap items-center gap-2">
+                  {ev.projectName ? (
+                    <View className="flex-row items-center gap-1.5 rounded border border-hairline bg-elevated px-2 py-0.5 dark:border-hairline-dark dark:bg-elevated-dark">
+                      <View
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: projAccent.solid }}
+                      />
+                      <Text className="text-[11px] font-medium text-ink dark:text-ink-dark">
+                        {ev.projectName}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  <Text className="font-mono text-[11px] text-subtext dark:text-subtext-dark">
+                    {ev.detailText}
+                  </Text>
+                </View>
+              </ScalePressable>
+            );
+          })}
+        </Animated.View>
+      ) : null}
+    </View>
+  );
 }
 
 export default function HistoryScreen() {
@@ -531,8 +742,9 @@ export default function HistoryScreen() {
             {filterChips.map((chip) => {
               const active = activeFilter === chip.key;
               return (
-                <Pressable
+                <ScalePressable
                   key={chip.key}
+                  pressedScale={0.95}
                   onPress={() => setActiveFilter(chip.key)}
                   className={`min-h-[36px] flex-row items-center gap-1.5 rounded-md border px-3 ${
                     active
@@ -555,7 +767,7 @@ export default function HistoryScreen() {
                     }`}>
                     {filterCounts[chip.key]}
                   </Text>
-                </Pressable>
+                </ScalePressable>
               );
             })}
           </ScrollView>
@@ -563,10 +775,10 @@ export default function HistoryScreen() {
 
         {/* Línea de tiempo vertical con un único eje a la izquierda */}
         {isLoading && allEvents.length === 0 ? (
-          <View className="items-center py-12">
-            <ActivityIndicator size="small" color={palette.ink} />
-          </View>
-        ) : dayGroups.length === 0 ? (
+          <ListSkeleton count={4} />
+        ) : (
+          <FadeSlideView triggerKey={activeFilter}>
+          {dayGroups.length === 0 ? (
           <View className="items-center gap-2 rounded-lg border border-dashed border-hairline-strong px-6 py-10 dark:border-hairline-strong-dark">
             <Ionicons name="time-outline" size={26} color={palette.mutedText} />
             <Text className="text-center font-mono text-xs text-subtext dark:text-subtext-dark">
@@ -580,7 +792,8 @@ export default function HistoryScreen() {
                 {(() => {
                   const allCollapsed = dayGroups.every((g) => Boolean(collapsedDays[g.dayKey]));
                   return (
-                    <Pressable
+                    <ScalePressable
+                      pressedScale={0.95}
                       onPress={() => {
                         if (allCollapsed) {
                           setCollapsedDays({});
@@ -599,7 +812,7 @@ export default function HistoryScreen() {
                       <Text className="font-mono text-[11px] font-medium text-subtext dark:text-subtext-dark">
                         {allCollapsed ? 'Expandir fechas' : 'Contraer fechas'}
                       </Text>
-                    </Pressable>
+                    </ScalePressable>
                   );
                 })()}
               </View>
@@ -619,138 +832,34 @@ export default function HistoryScreen() {
               />
 
               <View className="gap-5">
-                {dayGroups.map((group) => {
-                  const isCollapsed = Boolean(collapsedDays[group.dayKey]);
-
-                  return (
-                    <View key={group.dayKey} className="gap-3">
-                      {/* Nodo y etiqueta clicable del día para expandir/contraer */}
-                      <View className="relative flex-row items-center">
-                        <View
-                          style={{
-                            position: 'absolute',
-                            left: -22,
-                            width: 12,
-                            height: 12,
-                            borderRadius: 999,
-                            backgroundColor: group.isToday
-                              ? tokens.accents.green.solid
-                              : palette.ink,
-                            borderWidth: 2,
-                            borderColor: palette.canvas,
-                          }}
-                        />
-
-                        <Pressable
-                          hitSlop={6}
-                          onPress={() =>
-                            setCollapsedDays((prev) => ({
-                              ...prev,
-                              [group.dayKey]: !prev[group.dayKey],
-                            }))
-                          }
-                          accessibilityLabel={
-                            isCollapsed
-                              ? `Expandir eventos de ${group.heading}`
-                              : `Contraer eventos de ${group.heading}`
-                          }
-                          className="min-h-[34px] flex-row items-center gap-2 rounded-full border border-hairline-strong bg-surface px-3 py-1 active:opacity-80 dark:border-hairline-strong-dark dark:bg-surface-dark">
-                          <Ionicons
-                            name={isCollapsed ? 'chevron-forward' : 'chevron-down'}
-                            size={13}
-                            color={palette.subtext}
-                          />
-                          <Text className="text-xs font-semibold text-ink dark:text-ink-dark">
-                            {group.heading}
-                          </Text>
-                          <Text className="font-mono text-[11px] text-subtext dark:text-subtext-dark">
-                            · {group.events.length}
-                          </Text>
-                        </Pressable>
-                      </View>
-
-                      {/* Tarjetas de eventos del día */}
-                      {!isCollapsed ? (
-                        <View className="gap-2.5">
-                          {group.events.map((ev) => {
-                            const tagAccent = getEventTagPalette(ev.kind);
-                            const projAccent = getAccentPalette(ev.accentColor);
-
-                            return (
-                              <Pressable
-                                key={ev.id}
-                                onPress={() => {
-                                  if (ev.task) {
-                                    setSelectedTask(ev.task);
-                                  } else if (ev.project) {
-                                    router.push(`/(drawer)/projects/${ev.project.id}` as never);
-                                  }
-                                }}
-                                className="gap-2 rounded-lg border border-hairline bg-surface p-3.5 active:opacity-85 dark:border-hairline-dark dark:bg-surface-dark">
-                                <View className="flex-row items-center justify-between gap-2">
-                                  <View
-                                    className="rounded px-2 py-0.5"
-                                    style={{
-                                      backgroundColor: tagAccent.soft,
-                                      borderWidth: 1,
-                                      borderColor: tagAccent.border,
-                                    }}>
-                                    <Text
-                                      className="font-mono text-[10px] font-semibold"
-                                      style={{
-                                        color: isDark ? tagAccent.textDark : tagAccent.textLight,
-                                      }}>
-                                      {ev.tagLabel}
-                                    </Text>
-                                  </View>
-
-                                  <Text className="font-mono text-[11px] text-subtext dark:text-subtext-dark">
-                                    {ev.timeLabel}
-                                  </Text>
-                                </View>
-
-                                <Text
-                                  numberOfLines={2}
-                                  className="text-sm font-semibold leading-5 text-ink dark:text-ink-dark">
-                                  {ev.title}
-                                </Text>
-
-                                {ev.description ? (
-                                  <Text
-                                    numberOfLines={2}
-                                    className="text-xs leading-5 text-subtext dark:text-subtext-dark">
-                                    {ev.description}
-                                  </Text>
-                                ) : null}
-
-                                <View className="mt-0.5 flex-row flex-wrap items-center gap-2">
-                                  {ev.projectName ? (
-                                    <View className="flex-row items-center gap-1.5 rounded border border-hairline bg-elevated px-2 py-0.5 dark:border-hairline-dark dark:bg-elevated-dark">
-                                      <View
-                                        className="h-2 w-2 rounded-full"
-                                        style={{ backgroundColor: projAccent.solid }}
-                                      />
-                                      <Text className="text-[11px] font-medium text-ink dark:text-ink-dark">
-                                        {ev.projectName}
-                                      </Text>
-                                    </View>
-                                  ) : null}
-
-                                  <Text className="font-mono text-[11px] text-subtext dark:text-subtext-dark">
-                                    {ev.detailText}
-                                  </Text>
-                                </View>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      ) : null}
-                    </View>
-                  );
-                })}
+                {dayGroups.map((group) => (
+                  <CollapsibleDayGroup
+                    key={group.dayKey}
+                    group={group}
+                    isCollapsed={Boolean(collapsedDays[group.dayKey])}
+                    onToggle={() =>
+                      setCollapsedDays((prev) => ({
+                        ...prev,
+                        [group.dayKey]: !prev[group.dayKey],
+                      }))
+                    }
+                    isDark={isDark}
+                    palette={palette}
+                    getEventTagPalette={getEventTagPalette}
+                    onSelectEvent={(ev) => {
+                      if (ev.task) {
+                        setSelectedTask(ev.task);
+                      } else if (ev.project) {
+                        router.push(`/(drawer)/projects/${ev.project.id}` as never);
+                      }
+                    }}
+                  />
+                ))}
               </View>
             </View>
           </View>
+        )}
+          </FadeSlideView>
         )}
       </ScrollView>
 

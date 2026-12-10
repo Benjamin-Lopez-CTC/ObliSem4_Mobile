@@ -1,6 +1,7 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { AnimatedProgressBar, ScalePressable } from '@/components/MotionPrimitives';
 import { useAppTheme } from '@/context/ThemeContext';
 import { isProjectOverdue } from '@/services/projectsService';
 import { getAccentPalette, tokens } from '@/theme/tokens';
@@ -29,7 +30,7 @@ function getStatusAccent(status: ProjectStatus) {
     }
 }
 
-export function ProjectCard({
+function ProjectCardBase({
     project,
     compact = false,
     isBusy = false,
@@ -47,12 +48,15 @@ export function ProjectCard({
     const clampedProgress = Math.min(100, Math.max(0, project.progressPercent || 0));
 
     return (
-        <Pressable
+        <ScalePressable
             onPress={onPress}
             disabled={!onPress}
-            className={`overflow-hidden rounded-lg bg-surface dark:bg-surface-dark ${
-                compact ? 'w-[255px]' : 'w-full'
-            } ${isArchived ? 'opacity-75' : ''}`}
+            pressedScale={0.982}
+            pressedOpacity={0.9}
+            containerClassName={compact ? 'w-[255px]' : 'w-full'}
+            className={`w-full overflow-hidden rounded-lg bg-surface dark:bg-surface-dark ${
+                isArchived ? 'opacity-75' : ''
+            }`}
             style={{
                 borderWidth: 1,
                 borderColor: isArchived ? palette.hairlineStrong : palette.hairline,
@@ -137,15 +141,12 @@ export function ProjectCard({
                         </Text>
                     </View>
 
-                    <View className="h-1.5 w-full overflow-hidden rounded-full bg-elevated dark:bg-elevated-dark">
-                        <View
-                            className="h-full rounded-full"
-                            style={{
-                                width: `${clampedProgress}%`,
-                                backgroundColor: accent.solid,
-                            }}
-                        />
-                    </View>
+                    <AnimatedProgressBar
+                        progress={clampedProgress}
+                        color={accent.solid}
+                        trackColor={palette.elevated}
+                        height={6}
+                    />
                 </View>
 
                 {/* Acciones rápidas (Archivar junto a Papelera) */}
@@ -190,6 +191,18 @@ export function ProjectCard({
                     </View>
                 ) : null}
             </View>
-        </Pressable>
+        </ScalePressable>
     );
 }
+
+// Memoización por datos para evitar re-renders innecesarios en listas al abrir/cerrar modales
+export const ProjectCard = React.memo(ProjectCardBase, (prev, next) => {
+    return (
+        prev.project === next.project &&
+        prev.compact === next.compact &&
+        prev.isBusy === next.isBusy &&
+        Boolean(prev.onPress) === Boolean(next.onPress) &&
+        Boolean(prev.onArchive) === Boolean(next.onArchive) &&
+        Boolean(prev.onDelete) === Boolean(next.onDelete)
+    );
+});
