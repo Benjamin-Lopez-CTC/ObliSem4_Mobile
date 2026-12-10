@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -15,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AttachmentPreview } from '@/components/AttachmentPreview';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import { ZoneMapPreview } from '@/components/ZoneMapPreview';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
@@ -499,19 +501,46 @@ export function TaskDetailModal({
 
             {/* Zona geográfica */}
             {hasZone ? (
-              <View className="gap-2 rounded-lg border border-hairline bg-elevated p-3.5 dark:border-hairline-dark dark:bg-elevated-dark">
-                <View className="flex-row items-center gap-2">
-                  <Ionicons name="location-outline" size={16} color={palette.ink} />
-                  <Text className="text-xs font-semibold uppercase tracking-wider text-ink dark:text-ink-dark">
-                    Zona geográfica ({currentTask.zoneRadiusMeters}m)
-                  </Text>
+              <View className="gap-2.5 rounded-lg border border-hairline bg-elevated p-3.5 dark:border-hairline-dark dark:bg-elevated-dark">
+                <View className="flex-row items-center justify-between gap-2">
+                  <View className="flex-row items-center gap-2">
+                    <Ionicons name="location-outline" size={16} color={palette.ink} />
+                    <Text className="text-xs font-semibold uppercase tracking-wider text-ink dark:text-ink-dark">
+                      Zona geográfica ({currentTask.zoneRadiusMeters}m)
+                    </Text>
+                  </View>
+
+                  <Pressable
+                    onPress={() => {
+                      const url = `https://www.google.com/maps/search/?api=1&query=${currentTask.zoneLatitude},${currentTask.zoneLongitude}`;
+                      void Linking.openURL(url).catch(() => {
+                        toast.showError('No se pudo abrir el mapa externo.');
+                      });
+                    }}
+                    className="flex-row items-center gap-1 rounded border border-hairline bg-surface px-2 py-1 active:opacity-75 dark:border-hairline-dark dark:bg-surface-dark">
+                    <Ionicons name="open-outline" size={12} color={palette.subtext} />
+                    <Text className="text-[11px] font-medium text-subtext dark:text-subtext-dark">
+                      Abrir mapa
+                    </Text>
+                  </Pressable>
                 </View>
 
-                {currentTask.zoneAddress ? (
+                <ZoneMapPreview
+                  latitude={currentTask.zoneLatitude as number}
+                  longitude={currentTask.zoneLongitude as number}
+                  radiusMeters={currentTask.zoneRadiusMeters ?? 100}
+                  accentColor={accent.solid}
+                />
+
+                {currentTask.zoneAddress?.trim() ? (
                   <Text className="text-sm leading-5 text-ink dark:text-ink-dark">
                     {currentTask.zoneAddress}
                   </Text>
-                ) : null}
+                ) : (
+                  <Text className="text-xs italic text-subtext dark:text-subtext-dark">
+                    Sin dirección registrada
+                  </Text>
+                )}
 
                 <Text className="font-mono text-xs text-subtext dark:text-subtext-dark">
                   {currentTask.zoneLatitude?.toFixed(5)}, {currentTask.zoneLongitude?.toFixed(5)}
