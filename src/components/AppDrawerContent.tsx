@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { usePathname, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,6 +7,7 @@ import { triggerCollapsibleLayout } from '@/components/MotionPrimitives';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
+import { openFullScreenNotificationSettings } from '@/services/notificationsService';
 import { projectsService } from '@/services/projectsService';
 import { getAccentPalette, tokens } from '@/theme/tokens';
 import type { ProjectReadDTO, ThemePreference } from '@/types/api';
@@ -261,6 +262,23 @@ export function AppDrawerContent({ navigation, state }: AppDrawerContentProps) {
                   );
                 })}
               </View>
+
+              {/* Acceso directo a permiso de pantalla completa en Android 14+ */}
+              {Platform.OS === 'android' ? (
+                <Pressable
+                  onPress={() => void openFullScreenNotificationSettings()}
+                  className="mb-1.5 min-h-[42px] flex-row items-center justify-between rounded-md border border-hairline bg-surface px-2.5 active:opacity-80 dark:border-hairline-dark dark:bg-surface-dark">
+                  <View className="flex-1 pr-2">
+                    <Text className="text-xs font-medium text-ink dark:text-ink-dark">
+                      Alertas en pantalla completa
+                    </Text>
+                    <Text className="text-[11px] text-subtext dark:text-subtext-dark">
+                      Permitir en ajustes de Android
+                    </Text>
+                  </View>
+                  <Ionicons name="open-outline" size={16} color={palette.subtext} />
+                </Pressable>
+              ) : null}
 
               {/* Cerrar sesión */}
               <Pressable

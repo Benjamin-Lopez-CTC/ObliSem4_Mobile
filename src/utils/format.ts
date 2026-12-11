@@ -1,9 +1,18 @@
 // Utilidades de formato en español para fechas, rangos y tamaños de archivo
 
+// Normaliza timestamps ISO sin sufijo de zona horaria como UTC para convertir correctamente a hora local
+export function parseUtcDate(iso?: string | null): Date | null {
+  if (!iso) return null;
+  const trimmed = iso.trim();
+  const hasZone = /([Zz]|[+-]\d{2}:?\d{2})$/.test(trimmed);
+  const normalized = trimmed.includes('T') && !hasZone ? `${trimmed}Z` : trimmed;
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export function formatShortDate(iso?: string | null): string {
-  if (!iso) return 'Sin fecha';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return 'Sin fecha';
+  const date = parseUtcDate(iso);
+  if (!date) return 'Sin fecha';
 
   return date.toLocaleDateString('es-UY', {
     day: 'numeric',
@@ -12,9 +21,8 @@ export function formatShortDate(iso?: string | null): string {
 }
 
 export function formatDateTime(iso?: string | null): string {
-  if (!iso) return 'Sin fecha';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return 'Sin fecha';
+  const date = parseUtcDate(iso);
+  if (!date) return 'Sin fecha';
 
   return date.toLocaleString('es-UY', {
     day: 'numeric',

@@ -1,6 +1,6 @@
 # Memorias — Feature Comparison: Desktop Web (`ObliSem4Desktop`) vs. Mobile (`ObliSem4Mobile`)
 
-> Last audited: **2026-12-09** against the current codebases of `ObliSem4Desktop` (Blazor Interactive Server + Tailwind CSS v4), `ObliSem4Mobile` (React Native / Expo SDK 58 + NativeWind), and `ObliSem4Api` (.NET 10 + MySQL).
+> Last audited: **2026-12-10** against the current codebases of `ObliSem4Desktop` (Blazor Interactive Server + Tailwind CSS v4), `ObliSem4Mobile` (React Native / Expo SDK 58 + NativeWind), and `ObliSem4Api` (.NET 10 + MySQL).
 
 ---
 
@@ -18,7 +18,7 @@
 | **Task Creation & `-T` Subtasks** | Modal with `-T` live preview, project color inheritance, 10 MB upload, `0/500` counter | Bottom sheet with `-T` live preview, project color inheritance, 10 MB upload, `0/100` & `0/500` counters, **48h email notice**, **Leaflet GPS zone picker** | **Mobile ahead + Platform-specific** |
 | **Task Completion & Uncompletion** | Toggle complete/pending; blocks completing zoned tasks on web (*"Solo app móvil"*) | Toggle complete/pending; **foreground GPS check-in** on zoned tasks (`403` handling) | **Platform-specific** |
 | **Attachments Preview (`AttachmentPreview`)** | Image lightbox, HTML5 `<audio>`, inline PDF `<iframe>`, archive SVG, download | Image lightbox, `expo-audio` inline player, `expo-web-browser` PDF opener, 3-band archive badge | Full parity *(native vs web viewers)* |
-| **Calendar View (`Calendario`)** | 2-column side-by-side month grid + day panel, month task count badge, autofills due date | Vertical month grid + day list, pull-to-refresh, autofills due date | Full parity *(adapted layout)* |
+| **Calendar View (`Calendario`)** | 2-column side-by-side month grid + day panel, month task count badge, autofills due date | Vertical month grid + day list, pull-to-refresh, autofills due date, **continuous project span underlines + active projects strip** | **Mobile ahead** *(see §3.8)* |
 | **Projects List & Detail** | **Manual** status selection/cycling, search, sort, color picker, progress bar | **Automatic** status lifecycle (`Pendiente` → `En progreso` → `Completado`), **`Vencido` badge**, **`Archivar` button** | **Divergent behavior** *(see §3.4)* |
 | **User History (`Historial`)** | **Not built yet** *(approved design spec in §3.2 & `HistoryOption2_TwoPaneVertical.html`)* | Implemented (`history.tsx`): personal summary, streaks, filters, collapsible dates, single left-axis timeline | **Mobile only so far** *(see §3.2)* |
 | **Trash (`Papelera`)** | `Tareas` / `Proyectos` tabs, individual & **`Restaurar todas/todos`** restore, `10/20/50` page size, `?tab=projects` | `Tareas` / `Proyectos` tabs, individual & **`Restaurar todas/todos`** restore, `10/20/50` page size, **search bar**, **read-only task detail**, **Admin permanent delete** | **Mobile ahead** *(see §3.6)* |
@@ -44,6 +44,7 @@ These differences follow `AGENTS.md` and each platform's hardware/form-factor co
 ### 2.2 Geographic Zones & GPS Check-In
 - **Mobile (`ObliSem4Mobile`):**
   - `CreateTaskModal.tsx` embeds `ZoneMapPicker.tsx` (`react-native-webview` + Leaflet + OpenStreetMap, zero API key required): centers on foreground GPS (`expo-location`), supports tap pin-drop, `100m` / `250m` / `500m` / `1000m` radius presets with live circle fitting, and reverse geocoding (`zoneAddress`).
+  - `TaskDetailModal.tsx` embeds `ZoneMapPreview.tsx` (read-only non-draggable Leaflet map showing the pin and accent-colored radius circle), an **Abrir mapa** button to launch the coordinates in external Maps, and a *"Sin dirección registrada"* fallback when `zoneAddress` is empty.
   - Completing a zoned task fetches foreground GPS coordinates and sends `{ zoneLatitude, zoneLongitude }` to `PATCH /api/tasks/{id}/complete`, displaying the API's Spanish `403` error if the user is outside the radius.
 - **Desktop Web (`ObliSem4Desktop`):**
   - `CreateTaskModal.razor` omits the map picker and displays a note explaining that geographic zones are mobile-only.
@@ -148,19 +149,27 @@ These are concrete functional differences where Mobile currently implements feat
 - **Title/Name character counter (`0 / 100`):** Mobile shows live counters on both Title/Name (`0 / 100`) and Description (`0 / 500`); Web currently shows the counter on Description (`0 / 500`) only.
 - **Starter template leftovers on Web:** `ObliSem4Desktop` still has unused template files (`Counter.razor`, `Weather.razor`, and `wwwroot/lib/bootstrap/`—not referenced by `App.razor`, which uses Tailwind CSS v4).
 
+### 3.8 Calendar Project Span Underlines (`Calendar.razor` vs. `calendar.tsx`)
+- **Mobile (`calendar.tsx`):**
+  - Renders **continuous `1.5px` accent-colored span lines** under each 7-column week row (`Lun`–`Dom`) for active (non-archived) projects that have a `startDate`, packed into **max 2 lanes per week** (with a `+N más` overflow label if more overlap).
+  - **Visual endpoints & week wrapping:** Real `startDate` and `endDate` columns render a crisp vertical **`1.5px × 5px` end-lip** (`|━━━━━|`). When a project spans across Sunday into Monday, the edge renders **3 trailing dashes** (`- -`) to show continuation without crowding.
+  - **Open-ended projects (`endDate == null`):** Render the start lip followed by a **smooth 3-day `linear-gradient` fade-out** (`alpha 1 → 0`), wrapping across week boundaries if needed.
+  - **Selected-day strip:** Tapping any day displays a horizontal **`Proyectos activos (N)`** strip of clickable project pills (accent dot, name, date range / `Sin fin`) that navigate directly to `projects/[id]`.
+- **Desktop Web (`Calendar.razor`):**
+  - Currently displays task dots/badges by `dueDate` only — does **not** yet render project span underlines or an active-projects strip per day.
+
 ---
 
 ## 4. Remaining Roadmap
 
-1. **Mobile Polish & Audit Pass:**
-   - Smooth closing animations on bottom-sheet modals and expand/collapse sections.
-   - `npm run lint` + `npx expo-doctor` cleanup and local reminder lifecycle sync on complete/trash/restore.
-2. **Mobile APK Prep + Firebase & Notifee *(Dead Last — Single Dev/Preview Build)*:**
+1. **Mobile APK Prep + Firebase & Notifee *(Next Branch — Single Dev/Preview Build)*:**
    - `app.json`: Memorias icon/adaptiveIcon/splash (`memoriasLogo512.png`), `expo-location` plugin, `usesCleartextTraffic: true` via `expo-build-properties` for LAN HTTP on Android 9+, and removing unused `RECORD_AUDIO` permission.
-   - Firebase Cloud Messaging + Notifee full-screen high-priority notifications.
-3. **Desktop Web Parity Catch-Up (`ObliSem4Desktop`):**
+   - Firebase Cloud Messaging + Notifee full-screen high-priority notifications (and syncing/cancelling reminders on task complete/trash/restore).
+   - *(Completed in previous mobile pass: read-only `ZoneMapPreview`, Calendar project span underlines, GPU animations & skeletons, `React.memo` on cards, `ThemeContext` single-render fix, and ESLint cleanup.)*
+2. **Desktop Web Parity Catch-Up (`ObliSem4Desktop`):**
    - Implement `History.razor` (`/history`) following §3.2 and `design/reference/HistoryOption2_TwoPaneVertical.html` (`1 Eje Vertical`).
    - Implement `Admin.razor` (`/admin`) following §3.1 (`Estadísticas`, `Usuarios` block/unblock, `Tareas` & `Proyectos` permanent delete).
+   - Add **project span underlines + active-projects day strip** to `Calendar.razor` following §3.8.
    - Surface the API's `403` blocked-user message in `Login.razor`.
    - Add `sortBy` / `sortDesc` controls to `Tasks.razor` (and `TaskApiService.cs`).
    - Port the automatic project status lifecycle + `Vencido` badge + `Archivar` button to `ObliSem4Desktop`, plus optional Trash search/detail/Admin hard-delete.

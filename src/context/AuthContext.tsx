@@ -2,7 +2,11 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import * as SecureStore from 'expo-secure-store';
 import { setClientToken, setUnauthorizedHandler } from '@/services/apiClient';
 import { initApiBaseUrl } from '@/services/config';
-import { cancelAllScheduledNotifications } from '@/services/notificationsService';
+import {
+  cancelAllScheduledNotifications,
+  registerDeviceForPushNotifications,
+  unregisterDeviceForPushNotifications,
+} from '@/services/notificationsService';
 import { usersService } from '@/services/usersService';
 import type {
   AuthResponseDto,
@@ -122,6 +126,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [clearSession]);
 
+  // Registra el dispositivo en FCM al iniciar o restaurar sesión
+  useEffect(() => {
+    if (!token || !user) return;
+
+    let active = true;
+    let cleanup: (() => void) | undefined;
+
+    void registerDeviceForPushNotifications().then((unsub) => {
+      if (active) cleanup = unsub;
+      else unsub();
+    });
+
+    return () => {
+      active = false;
+      cleanup?.();
+    };
+  }, [token, user?.id]);
+
   const signIn = useCallback(
     async (dto: UserLoginDto) => {
       const auth = await usersService.login(dto);
@@ -139,6 +161,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    await unregisterDeviceForPushNotifications();
     await clearSession();
   }, [clearSession]);
 

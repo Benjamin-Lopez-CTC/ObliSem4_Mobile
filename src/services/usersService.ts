@@ -58,4 +58,19 @@ export const usersService = {
       fallbackError: 'No se pudo actualizar el bloqueo del usuario.',
     });
   },
+
+  updateFcmToken(fcmToken: string | null) {
+    return apiRequest<void>('/api/users/fcm-token', {
+      method: 'PATCH',
+      body: { fcmToken },
+      fallbackError: 'No se pudo registrar el token de notificaciones.',
+    });
+  },
+
+  sendTestPush(priority: 'high' | 'low' = 'high') {
+    return apiRequest<void>(`/api/users/test-push?priority=${priority}`, {
+      method: 'POST',
+      fallbackError: 'No se pudo enviar la notificación de prueba.',
+    });
+  },
 };

@@ -87,16 +87,15 @@ La URL por defecto es `http://10.0.2.2:5026` (que funciona automáticamente en *
 
 ---
 
-## 5. Ejecutar la App en desarrollo
+## 5. Ejecutar la App en desarrollo para dev build
 
 Desde `ObliSem4Mobile/`:
 
 ```powershell
-npx expo start
+npx expo start --dev-client
 ```
 
-- **Teléfono físico:** Escaneá el código QR con **Expo Go** en Android (misma red Wi-Fi que la PC; si la red bloquea conexiones locales, usá `npx expo start --tunnel`).
-- **Android Emulator:** Con el emulador abierto en Android Studio, presioná `a` en la terminal de Expo.
+- **Teléfono físico:** Escaneá el código QR de EAS e instala la app, una vez hecho eso, ejecuta el comando y tendras acceso junto a las funcionalidades de notificaciones.
 
 ### Comandos de verificación
 
