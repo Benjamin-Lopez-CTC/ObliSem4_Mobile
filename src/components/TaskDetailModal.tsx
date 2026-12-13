@@ -22,6 +22,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import { getCurrentForegroundLocation } from '@/services/locationService';
+import { cancelTaskNotification, scheduleTaskReminder } from '@/services/notificationsService';
 import { projectsService } from '@/services/projectsService';
 import { tasksService } from '@/services/tasksService';
 import { getAccentPalette, tokens } from '@/theme/tokens';
@@ -187,6 +188,17 @@ export function TaskDetailModal({
         await tasksService.complete(currentTask.id);
       }
 
+      if (!wasDone) {
+        void cancelTaskNotification(currentTask.id);
+      } else if (currentTask.dueDate) {
+        void scheduleTaskReminder(
+          currentTask.id,
+          currentTask.title,
+          currentTask.dueDate,
+          currentTask.priority
+        );
+      }
+
       if (currentTask.idProject) {
         await projectsService.reconcileById(currentTask.idProject);
         notifyProjectsChanged();
@@ -305,6 +317,7 @@ export function TaskDetailModal({
 
     try {
       await tasksService.softDelete(currentTask.id);
+      void cancelTaskNotification(currentTask.id);
       if (currentTask.idProject) {
         await projectsService.reconcileById(currentTask.idProject);
         notifyProjectsChanged();

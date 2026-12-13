@@ -24,6 +24,10 @@ import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import { getCurrentForegroundLocation } from '@/services/locationService';
+import {
+  cancelProjectNotifications,
+  scheduleProjectReminder,
+} from '@/services/notificationsService';
 import { isProjectOverdue, projectsService } from '@/services/projectsService';
 import { tasksService } from '@/services/tasksService';
 import { getAccentPalette, tokens } from '@/theme/tokens';
@@ -128,10 +132,12 @@ export default function ProjectDetailScreen() {
       if (project.status === 'Archivado') {
         const restored = await projectsService.unarchive(project);
         setProject((prev) => (prev ? { ...prev, status: restored } : prev));
+        void scheduleProjectReminder({ ...project, status: restored });
         toast.showSuccess(`Proyecto desarchivado (${restored}).`);
       } else {
         await projectsService.updateStatus(project.id, 'Archivado');
         setProject((prev) => (prev ? { ...prev, status: 'Archivado' } : prev));
+        void cancelProjectNotifications(project.id);
         toast.showSuccess('Proyecto archivado.');
       }
       notifyProjectsChanged();
@@ -164,6 +170,7 @@ export default function ProjectDetailScreen() {
     setIsDeleting(true);
     try {
       await projectsService.softDelete(project.id);
+      void cancelProjectNotifications(project.id);
       setConfirmDeleteOpen(false);
       notifyProjectsChanged();
       toast.showSuccess('Proyecto movido a la papelera.');

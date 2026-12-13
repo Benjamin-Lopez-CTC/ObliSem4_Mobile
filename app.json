@@ -5,7 +5,7 @@
     "scheme": "memorias",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/memoriasLogo512.png",
+    "icon": "./assets/images/memoriasLogo512App.png",
     "userInterfaceStyle": "automatic",
     "assetBundlePatterns": [
       "**/*"
@@ -24,7 +24,7 @@
       "googleServicesFile": "./google-services.json",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/memoriasLogo512.png",
+        "foregroundImage": "./assets/images/memoriasLogo512App.png",
         "backgroundColor": "#F8F9FA"
       },
       "permissions": [
@@ -69,6 +69,7 @@
       "expo-web-browser",
       "expo-font",
       "@react-native-firebase/app",
+      "./plugins/withNotificationIcon.js",
       [
         "expo-build-properties",
         {

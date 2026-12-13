@@ -17,6 +17,11 @@ import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import { getCurrentForegroundLocation } from '@/services/locationService';
+import {
+  cancelTaskNotification,
+  scheduleTaskReminder,
+  syncLocalReminders,
+} from '@/services/notificationsService';
 import { projectsService } from '@/services/projectsService';
 import { tasksService } from '@/services/tasksService';
 import { getAccentPalette, tokens } from '@/theme/tokens';
@@ -83,6 +88,9 @@ export default function DashboardScreen() {
         ]);
         setDashboard(dashData);
         setProjects(projData);
+
+        const allDashTasks = [...dashData.overdue, ...dashData.today, ...dashData.upcoming];
+        void syncLocalReminders(allDashTasks, projData);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) return;
         setErrorMessage(err instanceof ApiError ? err.message : 'No se pudo cargar el panel.');
@@ -154,6 +162,11 @@ export default function DashboardScreen() {
         await tasksService.complete(task.id);
       }
 
+      if (!wasDone) {
+        void cancelTaskNotification(task.id);
+      } else if (task.dueDate) {
+        void scheduleTaskReminder(task.id, task.title, task.dueDate, task.priority);
+      }
       if (task.idProject) {
         await projectsService.reconcileById(task.idProject);
         notifyProjectsChanged();
