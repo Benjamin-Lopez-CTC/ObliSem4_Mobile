@@ -1,16 +1,20 @@
-# Memorias — App Móvil (`ObliSem4Mobile`)
+# Memorias — App Móvil (`ObliSem4Mobile` · Rama Firebase + Notifee)
 
-Aplicación móvil de **Memorias** para Android construida con **React Native**, **Expo (SDK 58)**, **Expo Router** y **NativeWind (Tailwind CSS)** siguiendo el sistema de diseño *Swiss Precision* (modo claro y oscuro sincronizado con la API).
+Aplicación móvil de **Memorias** para Android construida con **React Native**, **Expo (SDK 58)**, **Expo Router**, **NativeWind (Tailwind CSS)**, **Firebase Cloud Messaging (`@react-native-firebase/messaging`)** y **Notifee (`@notifee/react-native`)** siguiendo el sistema de diseño *Swiss Precision* (modo claro y oscuro sincronizado con la API).
+
+> **Importante — Esta rama NO funciona en Expo Go:**
+> Al incluir módulos nativos personalizados (**Firebase Messaging** y **Notifee**), **Expo Go no puede ejecutar esta rama**. Se debe usar el **Development Build (`.apk` de desarrollo)** con `npx expo start --dev-client`, o generar el **APK standalone (`preview`)** vía EAS Build.
 
 ---
 
 ## 1. Requisitos previos
 
 - **Node.js** (LTS v20+ con `npm`)
-- **Expo Go** instalado en un teléfono Android físico (o **Android Studio Emulator**)
+- **Development Build / APK de Memorias** instalado en un teléfono Android físico o Emulador Android *(generado con EAS Build — ver sección 5)*
 - **`ObliSem4Api`** corriendo en la misma PC (y misma red Wi-Fi si se prueba desde un teléfono físico)
+- **`google-services.json`** en la raíz de `ObliSem4Mobile/` *(solo si vas a compilar un nuevo APK; no es necesario si instalás un `.apk` ya compilado)*
 
-> No se necesita ninguna API key externa en la app móvil: los mapas interactivos y de solo lectura usan **Leaflet + OpenStreetMap** vía `react-native-webview`, el GPS usa `expo-location` y Cloudinary/JWT/MySQL viven únicamente en el backend.
+> Los mapas interactivos y de solo lectura (`ZoneMapPicker` y `ZoneMapPreview`) usan **Leaflet + OpenStreetMap** vía `react-native-webview` (sin API key), el GPS usa `expo-location` y Cloudinary/JWT/MySQL/Firebase Admin viven en el backend.
 
 ---
 
@@ -87,7 +91,9 @@ La URL por defecto es `http://10.0.2.2:5026` (que funciona automáticamente en *
 
 ---
 
-## 5. Ejecutar la App en desarrollo para dev build
+## 5. Ejecutar y compilar la App (`expo-dev-client` y EAS Build)
+
+### Opción A — Desarrollo con recarga en vivo (requiere el APK `development` instalado)
 
 Desde `ObliSem4Mobile/`:
 
@@ -95,14 +101,33 @@ Desde `ObliSem4Mobile/`:
 npx expo start --dev-client
 ```
 
-- **Teléfono físico:** Escaneá el código QR de EAS e instala la app, una vez hecho eso, ejecuta el comando y tendras acceso junto a las funcionalidades de notificaciones.
+- **Por Wi-Fi:** Abrí la app **Memorias** (Development Build) instalada en tu teléfono y conectate al servidor Metro que aparece en pantalla (o escaneá el QR).
+- **Por USB (opcional):** Ejecutá primero `adb reverse tcp:8081 tcp:8081` antes de abrir la app.
+- Todos los cambios en TypeScript/JS se reflejan al instante sin volver a compilar el APK (solo hace falta recompilar si cambiás `app.json` o agregás/quitás paquetes nativos).
+
+### Opción B — Compilar APK en la nube con EAS Build
+
+> **Nota para Windows:** Si tu carpeta tiene caracteres no ASCII (como `ñ`) o rutas largas, compilá en la nube con **EAS Build** (usa servidores Linux). El proyecto ya incluye `eas.json`, `.easignore` (para subir `google-services.json` aunque esté ignorado en Git) y `.npmrc` (`legacy-peer-deps=true` para `npm ci`).
+
+```powershell
+# 1. APK de desarrollo (con hot-reload vía --dev-client)
+npx eas-cli build --profile development --platform android
+
+# 2. APK standalone final (para entrega/demo sin PC ni Metro)
+npx eas-cli build --profile preview --platform android
+```
+
+### Notificaciones Push y Pantalla Completa (Android 14+)
+
+- Al iniciar sesión, la app registra automáticamente el token FCM en `PATCH /api/users/fcm-token` (y lo limpia al cerrar sesión).
+- Las tareas de **prioridad alta** usan el canal `memorias-high-priority` con `fullScreenAction` (`USE_FULL_SCREEN_INTENT`), y las de **prioridad baja** usan `memorias-default` (además de un recordatorio local de respaldo 1 hora antes).
+- En **Android 14+**, el permiso de **Alertas en pantalla completa** viene desactivado por defecto: abrí el Drawer lateral → **Usuario** → **Alertas en pantalla completa** para habilitarlo en los ajustes del sistema (se muestran en pantalla completa cuando la pantalla está bloqueada).
 
 ### Comandos de verificación
 
 ```powershell
 npx tsc --noEmit     # Verificar tipos TypeScript
 npm run lint         # Verificar ESLint y Prettier
-npx expo-doctor      # Diagnosticar configuración y dependencias de Expo
 ```
 
 ---
@@ -130,8 +155,8 @@ src/
 │   └── (drawer)/       # Drawer lateral: Panel, Tareas, Calendario, Proyectos, Historial, Papelera, Admin
 ├── components/         # Cards, modales, selector y vista previa de mapa Leaflet, panel de estadísticas Admin
 ├── context/            # AuthContext (SecureStore + 401), ThemeContext, ToastContext
-├── services/           # config.ts (URL dinámica), apiClient, users, tasks, projects, location, notifications
+├── services/           # config.ts (URL dinámica), apiClient, users, tasks, projects, location, notifications (FCM + Notifee)
 ├── theme/              # tokens.ts sincronizado con design/tokens.json
 ├── types/              # Contratos TypeScript alineados con API_CONTRACT.md
-└── utils/              # Parseo de errores API, formato de fechas y subtareas -T
+└── utils/              # Parseo de errores API, formato UTC→local de fechas y subtareas -T
 ```
