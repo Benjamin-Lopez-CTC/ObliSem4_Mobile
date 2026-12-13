@@ -1,6 +1,6 @@
 /** @type {import('tailwindcss').Config} */
-// Tokens importados desde design/tokens.json para mantener paridad exacta con la web
-const designTokens = require('../design/tokens.json');
+// Tokens locales sincronizados con design/tokens.json (requerido para builds aislados como EAS)
+const designTokens = require('./src/theme/tokens.json');
 
 module.exports = {
   content: ['./src/**/*.{js,ts,tsx}'],
