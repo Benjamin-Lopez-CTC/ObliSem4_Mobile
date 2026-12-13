@@ -17,6 +17,10 @@ import { ListSkeleton } from '@/components/SkeletonLoader';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
+import {
+  cancelProjectNotifications,
+  scheduleProjectReminder,
+} from '@/services/notificationsService';
 import { projectsService } from '@/services/projectsService';
 import { getAccentPalette, tokens } from '@/theme/tokens';
 import type { AccentColor, ProjectFilterDto, ProjectReadDTO, ProjectStatus } from '@/types/api';
@@ -118,9 +122,11 @@ export default function ProjectsScreen() {
     try {
       if (project.status === 'Archivado') {
         const restored = await projectsService.unarchive(project);
+        void scheduleProjectReminder({ ...project, status: restored });
         toast.showSuccess(`Proyecto desarchivado (${restored}).`);
       } else {
         await projectsService.updateStatus(project.id, 'Archivado');
+        void cancelProjectNotifications(project.id);
         toast.showSuccess('Proyecto archivado.');
       }
       notifyProjectsChanged();
@@ -143,6 +149,7 @@ export default function ProjectsScreen() {
 
     try {
       await projectsService.softDelete(projectToDelete.id);
+      void cancelProjectNotifications(projectToDelete.id);
       toast.showSuccess('Proyecto movido a la papelera.');
       setProjectToDelete(null);
       notifyProjectsChanged();

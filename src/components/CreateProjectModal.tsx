@@ -20,6 +20,7 @@ import { AccentColorPicker } from '@/components/AccentColorPicker';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
+import { scheduleProjectReminder } from '@/services/notificationsService';
 import { projectsService } from '@/services/projectsService';
 import { tokens } from '@/theme/tokens';
 import type { AccentColor, ProjectCreateStatus, ProjectReadDTO } from '@/types/api';
@@ -171,6 +172,7 @@ export function CreateProjectModal({ visible, onClose, onCreated }: CreateProjec
         accentColor,
       });
 
+      void scheduleProjectReminder(created);
       notifyProjectsChanged();
       toast.showSuccess('Proyecto creado correctamente.');
       onCreated(created);

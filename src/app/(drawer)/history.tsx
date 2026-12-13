@@ -227,6 +227,7 @@ function CollapsibleDayGroup({
           pressedScale={0.96}
           hitSlop={6}
           onPress={onToggle}
+          containerStyle={{ maxWidth: '100%' }}
           accessibilityLabel={
             isCollapsed
               ? `Expandir eventos de ${group.heading}`
@@ -236,7 +237,10 @@ function CollapsibleDayGroup({
           <Animated.View style={{ transform: [{ rotate: chevronRotate }] }}>
             <Ionicons name="chevron-forward" size={13} color={palette.subtext} />
           </Animated.View>
-          <Text className="text-xs font-semibold text-ink dark:text-ink-dark">
+          <Text
+            numberOfLines={1}
+            style={{ flexShrink: 1 }}
+            className="text-xs font-semibold text-ink dark:text-ink-dark">
             {group.heading}
           </Text>
           <Text className="font-mono text-[11px] text-subtext dark:text-subtext-dark">

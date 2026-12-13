@@ -266,7 +266,7 @@ export function CreateTaskModal({
 
       // Programa recordatorio local si la tarea tiene fecha límite
       if (created.dueDate) {
-        void scheduleTaskReminder(created.id, created.title, created.dueDate);
+        void scheduleTaskReminder(created.id, created.title, created.dueDate, created.priority);
       }
 
       if (created.idProject) {

@@ -229,9 +229,7 @@ export function ScreenTransition({ navigation, children }: ScreenTransitionProps
   }, [navigation, opacity, translateY, scale]);
 
   return (
-    <Animated.View
-      renderToHardwareTextureAndroid
-      style={{ flex: 1, opacity, transform: [{ translateY }, { scale }] }}>
+    <Animated.View style={{ flex: 1, opacity, transform: [{ translateY }, { scale }] }}>
       {children}
     </Animated.View>
   );
