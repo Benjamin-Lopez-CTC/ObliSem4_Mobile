@@ -116,20 +116,18 @@ function buildWeekProjectLanes(
     return { lanes: [], overflowCount: 0 };
   }
 
-  const allLanes: WeekProjectSegment[][] = [];
-
-  for (const span of overlapping) {
-    const startCol = Math.max(0, diffDaysBetweenKeys(weekStartKey, span.startKey));
-    const endCol = Math.min(6, diffDaysBetweenKeys(weekStartKey, span.visualEndKey));
-    const startsInWeek = span.startKey >= weekStartKey;
-    const endsInWeek = span.endKey !== null && span.visualEndKey <= weekEndKey;
-
+  const createSegment = (
+    span: CalendarProjectSpan,
+    startCol: number,
+    endCol: number,
+    startsInWeek: boolean,
+    endsInWeek: boolean
+  ): WeekProjectSegment => {
     const dayOffsets: number[] = [];
     for (let col = startCol; col <= endCol; col++) {
       dayOffsets.push(diffDaysBetweenKeys(span.startKey, week[col].key));
     }
-
-    const segment: WeekProjectSegment = {
+    return {
       span,
       startCol,
       endCol,
@@ -137,26 +135,57 @@ function buildWeekProjectLanes(
       endsInWeek,
       dayOffsets,
     };
+  };
 
-    // Ubica el segmento en la primera fila libre sin superposición
+  const visibleLanes: WeekProjectSegment[][] = [];
+  let overflowCount = 0;
+
+  for (const span of overlapping) {
+    const startCol = Math.max(0, diffDaysBetweenKeys(weekStartKey, span.startKey));
+    const endCol = Math.min(6, diffDaysBetweenKeys(weekStartKey, span.visualEndKey));
+    const startsInWeek = span.startKey >= weekStartKey;
+    const endsInWeek = span.endKey !== null && span.visualEndKey <= weekEndKey;
+
+    // 1) Intenta ubicar el segmento completo en un carril visible libre
     let placed = false;
-    for (const lane of allLanes) {
+    for (const lane of visibleLanes) {
       const last = lane[lane.length - 1];
-      if (!last || last.endCol < segment.startCol) {
-        lane.push(segment);
+      if (!last || last.endCol < startCol) {
+        lane.push(createSegment(span, startCol, endCol, startsInWeek, endsInWeek));
         placed = true;
         break;
       }
     }
+
+    // 2) Si aún hay espacio para un nuevo carril visible, abre uno
+    if (!placed && visibleLanes.length < MAX_PROJECT_LANES) {
+      visibleLanes.push([createSegment(span, startCol, endCol, startsInWeek, endsInWeek)]);
+      placed = true;
+    }
+
+    // 3) Si los carriles están llenos al inicio, busca el primer día libre en la misma semana y muestra continuación con guiones
     if (!placed) {
-      allLanes.push([segment]);
+      let earliestLane: WeekProjectSegment[] | null = null;
+      let earliestFreeCol = Number.POSITIVE_INFINITY;
+
+      for (const lane of visibleLanes) {
+        const last = lane[lane.length - 1];
+        const freeCol = last ? last.endCol + 1 : 0;
+        if (freeCol < earliestFreeCol) {
+          earliestFreeCol = freeCol;
+          earliestLane = lane;
+        }
+      }
+
+      if (earliestLane && earliestFreeCol <= endCol) {
+        earliestLane.push(
+          createSegment(span, earliestFreeCol, endCol, false, endsInWeek)
+        );
+      } else {
+        overflowCount++;
+      }
     }
   }
-
-  const visibleLanes = allLanes.slice(0, MAX_PROJECT_LANES);
-  const overflowCount = allLanes
-    .slice(MAX_PROJECT_LANES)
-    .reduce((acc, lane) => acc + lane.length, 0);
 
   return { lanes: visibleLanes, overflowCount };
 }
